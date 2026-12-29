@@ -1,9 +1,9 @@
 // Keeps the app itself available with no signal. Map requests always go to the network.
-const CACHE = 'golf-scorecard-1';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'core.js', 'store.js', 'api.js', 'icon.svg', 'manifest.webmanifest'];
+const CACHE = 'golf-scorecard-2';
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'core.js', 'store.js', 'api.js', 'caddie.js', 'icon.svg', 'manifest.webmanifest'];
 
 self.addEventListener('install', e =>
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 
 self.addEventListener('activate', e =>
   e.waitUntil(caches.keys()
@@ -13,7 +13,7 @@ self.addEventListener('activate', e =>
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   // Network first so updates arrive; saved copy when there is no signal.
-  e.respondWith(fetch(e.request).then(res => {
+  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(res => {
     if (res.ok) {
       const copy = res.clone();
       e.waitUntil(caches.open(CACHE).then(c => c.put(e.request, copy)));

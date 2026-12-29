@@ -1,6 +1,7 @@
 import * as core from './core.js';
 import { db, save, findRound } from './store.js';
-import { coursesNear, loadCourses, findPlace, whereAmI } from './api.js';
+import * as caddie from './caddie.js';
+import { coursesNear, loadCourses, findPlace, whereAmI, loadWeather } from './api.js';
 
 const app = document.getElementById('app');
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c =>
@@ -20,6 +21,9 @@ const today = () => {
   const d = new Date();
   return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
+
+const daysAhead = date => Math.round((new Date(date + 'T12:00') - new Date(today() + 'T12:00')) / 864e5);
+const clock = () => new Date().toTimeString().slice(0, 5);
 
 function toast(text) {
   const el = document.getElementById('toast');
@@ -73,7 +77,7 @@ function home() {
       <li><a href="#/course/${enc(c.id)}"><span><strong>${esc(c.name)}</strong>
       <span class="quiet">${c.holes.length} holes, par ${sumPar(c.holes)}</span></span></a></li>`).join('')}</ul></section>` : ''}
     <div class="links"><button class="plain" data-act="manual">Set up a course by hand</button></div>
-    <p class="quiet">Course data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></p>
+    <p class="quiet">Course data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Weather by <a href="https://open-meteo.com/">Open-Meteo</a>.</p>
   </div>`;
 }
 
@@ -142,11 +146,16 @@ function courseScreen(id) {
   <form class="body" data-form="start" data-id="${esc(id)}">
     ${courseNotes(c).map(n => `<p class="note">${esc(n)}</p>`).join('')}
     <div class="fields">
-      <label>Date<input type="date" name="date" value="${today()}" required></label>
+      <div class="half"><label>Date<input type="date" name="date" data-act="when" value="${today()}" required></label>
+      <label>Tee time<input type="time" name="time" data-act="when" value="${clock()}" required></label></div>
+      <div id="forecast"></div>
       <label>Holes<select name="layout">${core.layoutsFor(c.holes.length).map(k =>
         `<option value="${k}">${core.LAYOUTS[k].label(c.holes.length)}</option>`).join('')}</select></label>
       <label>Distances<select name="tee" data-act="tee">${c.tees.map((t, i) =>
         `<option value="${i}" ${i === tee ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
+      <label>Club suggestions<select name="advice"><option value="on">On</option>
+        <option value="off">Off, for a competition or handicap round</option></select></label>
+      <p class="quiet">The Rules of Golf do not allow club suggestions in competitions.</p>
     </div>
     <section class="fields"><h2>Players</h2>
       <div class="pair"><label>Your name<input name="p0" value="${esc(s.name)}" maxlength="40" required></label>
@@ -159,6 +168,74 @@ function courseScreen(id) {
       <div class="links"><a class="plain" href="#/edit/${enc(id)}">Edit course</a>
       <button type="button" class="plain danger" data-act="drop" data-id="${esc(id)}">Remove course</button></div></section>
   </form>`;
+  showForecast();
+}
+
+// ---------- Weather ----------
+
+const placeOf = c => c?.at || c?.holes.find(h => h.line)?.line[0] || null;
+
+const weatherLine = w => `${w.temp}°C, ${caddie.sky(w.code).toLowerCase()}, ${w.wind} mph wind from the ${caddie.compass(w.from)}`;
+
+const weatherPanel = (w, time) => `<div class="weather"><p><strong>${w.temp}°C</strong> ${esc(caddie.sky(w.code))}</p>
+  <p>Wind ${w.wind} mph from the ${caddie.compass(w.from)}${w.gust > w.wind + 5 ? `, gusts of ${w.gust}` : ''}.
+  ${w.feels != null && Math.abs(w.feels - w.temp) >= 2 ? `Feels like ${w.feels}°C.` : ''}
+  ${w.chance != null ? `${w.chance}% chance of rain.` : ''}</p><p class="quiet">At tee off, ${esc(time)}</p></div>`;
+
+let forecast = null; // the last day fetched on the set-up screen
+
+async function showForecast() {
+  const form = app.querySelector('[data-form="start"]');
+  const box = document.getElementById('forecast');
+  if (!form || !box) return;
+  const { date, time } = Object.fromEntries(new FormData(form));
+  const c = db.courses[form.dataset.id], at = placeOf(c), ahead = daysAhead(date);
+  const say = text => { box.innerHTML = `<p class="quiet">${esc(text)}</p>`; };
+  if (!date || !time) return say('Pick a date and tee time to see the weather.');
+  if (!at) return say('The weather is added when you start the round at the course.');
+  if (ahead > caddie.FORECAST_DAYS) return say(`The forecast appears ${caddie.FORECAST_DAYS} days before you play.`);
+  if (ahead < -caddie.PAST_DAYS) return say('Weather is not available for rounds this old.');
+  const key = `${c.id} ${date}`;
+  if (forecast?.key !== key) {
+    say('Loading the weather…');
+    try { forecast = { key, hours: await loadWeather(at, date), fetched: Date.now() }; }
+    catch { if (box.isConnected) say('The weather did not load. It is added to the round when you have signal.'); return; }
+    if (box.isConnected) showForecast();
+    return;
+  }
+  const w = caddie.atHour(forecast.hours, caddie.teeHour(time));
+  if (w) box.innerHTML = weatherPanel(w, time);
+  else say('No forecast for that time.');
+}
+
+const loading = new Set();
+// Fills in a round's weather, and refreshes it during play so the wind stays current.
+async function keepWeather(r) {
+  const ahead = daysAhead(r.date);
+  const stale = !r.finished && ahead >= 0 && Date.now() - (r.weatherAt || 0) > 36e5;
+  if (!r.teeTime || (r.weather && !stale) || loading.has(r.id) ||
+      ahead > caddie.FORECAST_DAYS || ahead < -caddie.PAST_DAYS) return;
+  loading.add(r.id);
+  try {
+    const c = db.courses[r.courseId];
+    let at = placeOf(c);
+    if (!at && ahead === 0 && !r.finished) {
+      const here = await whereAmI();
+      at = [here.lat, here.lon];
+      if (c) { c.at = at; store('courses'); }
+    }
+    if (!at) return;
+    const hours = await loadWeather(at, r.date);
+    const tee = caddie.teeHour(r.teeTime);
+    if (!caddie.atHour(hours, tee)) return;
+    r.weather = r.finished ? hours.filter(h => h.hour === tee) : hours;
+    r.weatherAt = Date.now();
+    store('rounds');
+    const [name, id] = route();
+    if (id === r.id && name === 'round') refreshGps();
+    if (id === r.id && name === 'card') cardScreen(id);
+  } catch { /* tried again on the next hole */ }
+  finally { setTimeout(() => loading.delete(r.id), 60000); }
 }
 
 function total(c, tee) {
@@ -223,6 +300,43 @@ function holeMap(line, here) {
     <path d="M${fx} ${fy}v-38" stroke="#fff" stroke-width="3"/><path d="M${fx} ${fy - 38}l24 8-24 8z" fill="#FFD23F"/>${you}</svg>`;
 }
 
+// Works out where the next shot is from: your GPS position when you are on the hole, otherwise the tee.
+function advice(r, h, line) {
+  const hour = r.date === today() && !r.finished ? new Date().getHours() : caddie.teeHour(r.teeTime);
+  const weather = caddie.atHour(r.weather, hour) || caddie.atHour(r.weather, caddie.teeHour(r.teeTime));
+  let yards = h.yds, fromTee = true, direction = null, finish = null;
+  if (line) {
+    const green = line.at(-1);
+    direction = caddie.bearing(line[0], line[1]);
+    finish = caddie.bearing(line.at(-2), green);
+    if (gps && gps.accuracy <= 50) {
+      const toGreen = core.metres(gps.at, green) * core.YARD;
+      const toTee = core.metres(gps.at, line[0]) * core.YARD;
+      const length = core.metres(line[0], green) * core.YARD;
+      if (toTee > 45 && toGreen < length + 30) {
+        yards = Math.round(toGreen);
+        fromTee = false;
+        direction = caddie.bearing(gps.at, green);
+      }
+    }
+  }
+  const pick = caddie.chooseClub({ yards, direction, finish, weather, bag: db.settings.bag, fromTee });
+  return { pick, weather, direction, fromTee, yards };
+}
+
+function adviceHtml(r, h, line) {
+  const { pick, weather, direction, fromTee, yards } = advice(r, h, line);
+  if (r.advice === false) return weather ? `<p>${esc(weatherLine(weather))}</p>` : '';
+  const title = pick ? pick.clubs.map((c, i, all) => i ? `${i === all.length - 1 ? ', then ' : ', '}${c.toLowerCase()}` : c).join('')
+    : h.yds ? 'Add your clubs to get a suggestion' : 'Add this hole\'s distance to get a club';
+  const why = pick ? [
+    `${fromTee ? 'From the tee' : 'From here'}${weather && Math.abs(pick.plays - yards) >= 3 ? `, plays ${dist(pick.plays)} ${unit()}` : ''}`,
+    caddie.windText(direction, weather)].filter(Boolean).join(', ') + '.' + (pick.left ? ` Leaves about ${dist(pick.left)} ${unit()}.` : '') : '';
+  return `<p class="club">${esc(title)}</p>${why ? `<p>${esc(why)}</p>` : ''}
+    ${weather ? `<p class="quiet">${weather.temp}°C, ${esc(caddie.sky(weather.code).toLowerCase())}</p>` : ''}
+    ${db.settings.ownBag ? '' : '<p><a href="#/clubs">Set your own club distances</a></p>'}`;
+}
+
 const lineFor = (r, h) => db.courses[r.courseId]?.holes[h.k]?.line || null;
 
 function gpsText(line) {
@@ -250,6 +364,7 @@ function roundScreen(id, number) {
       <p class="gps">${gpsText(line)}</p></div>
     <div id="map">${holeMap(line, gps?.at)}</div>
   </section>
+  <section class="advice" aria-label="Club suggestion">${adviceHtml(r, h, line)}</section>
   <section class="scores">
     ${r.players.map((p, k) => {
       const t = core.totals(r, p), shots = core.shotsOn(p.handicap, h.si);
@@ -265,6 +380,7 @@ function roundScreen(id, number) {
       : `<a class="main" href="#/round/${r.id}/${i + 2}">Hole ${r.holes[i + 1].n}</a>`}
   </div>`;
   startGps();
+  keepWeather(r);
 }
 
 const stepper = (label, info, value, what, k, cls) => `
@@ -303,7 +419,8 @@ function refreshGps() {
   const [name, id, number] = route();
   const r = name === 'round' && findRound(id);
   if (!r || !app.querySelector('.gps')) return;
-  const line = lineFor(r, r.holes[Math.min(Math.max(1, +number || 1), r.holes.length) - 1]);
+  const h = r.holes[Math.min(Math.max(1, +number || 1), r.holes.length) - 1], line = lineFor(r, h);
+  app.querySelector('.advice').innerHTML = adviceHtml(r, h, line);
   app.querySelector('.gps').textContent = gpsText(line);
   document.getElementById('map').innerHTML = holeMap(line, gps?.at);
 }
@@ -330,10 +447,12 @@ function cardScreen(id) {
   const rows = (from, to) => r.holes.slice(from, to).map((h, j) => `<tr><td><a href="#/round/${r.id}/${from + j + 1}">${h.n}</a></td><td>${h.par}</td><td>${dist(h.yds) ?? ''}</td>
     ${r.players.map(p => `<td>${mark(p.scores[from + j], h.par)}</td>`).join('')}</tr>`).join('');
   const putts = core.totals(r, r.players[0]).putts;
+  const teeWeather = r.teeTime && caddie.atHour(r.weather, caddie.teeHour(r.teeTime));
   app.innerHTML = `
   <header class="top"><nav><a href="#/${r.finished ? 'history' : ''}">Back</a><a href="#/round/${r.id}/${nextHole(r)}">${r.finished ? 'Edit scores' : 'Keep scoring'}</a></nav>
     <h1>${esc(r.courseName)}</h1><p class="quiet">${niceDate(r.date)}</p></header>
   <div class="body">
+    ${teeWeather ? weatherPanel(teeWeather, r.teeTime) : ''}
     <ul class="list">${r.players.map(p => {
       const t = core.totals(r, p);
       return `<li><a href="#/card/${r.id}"><span><strong>${esc(p.name)}</strong><span class="quiet">${
@@ -346,6 +465,7 @@ function cardScreen(id) {
     <div class="links">${r.finished ? '' : `<button class="plain" data-act="finish" data-id="${r.id}">Finish round</button>`}
     <button class="plain danger" data-act="delete" data-id="${r.id}">Delete round</button></div>
   </div>`;
+  if (!r.weather) keepWeather(r);
 }
 
 // ---------- Past rounds ----------
@@ -365,8 +485,8 @@ function historyScreen() {
     ${stats.length ? `<table><thead><tr><th>Full rounds</th><th>Played</th><th>Best</th><th>Average</th></tr></thead><tbody>${stats.map(s =>
       `<tr><td>${s.count} holes</td><td>${s.rounds}</td><td>${s.best} (${core.signed(s.bestToPar)})</td><td>${s.average.toFixed(1)}</td></tr>`).join('')}</tbody></table>` : ''}
     <ul class="list">${shown.map(r => {
-      const t = core.totals(r, r.players[0]);
-      return `<li><a href="#/card/${r.id}"><span><strong>${esc(r.courseName)}</strong><span class="quiet">${niceDate(r.date)}${t.played < 18 ? `, ${t.played} holes` : ''}</span></span>
+      const t = core.totals(r, r.players[0]), w = r.teeTime && caddie.atHour(r.weather, caddie.teeHour(r.teeTime));
+      return `<li><a href="#/card/${r.id}"><span><strong>${esc(r.courseName)}</strong><span class="quiet">${niceDate(r.date)}${t.played < 18 ? `, ${t.played} holes` : ''}${w ? `<br>${w.temp}°C, ${esc(caddie.sky(w.code).toLowerCase())}, wind ${w.wind} mph` : ''}</span></span>
       <span class="num">${t.strokes || '–'}<small>${t.played ? core.signed(t.toPar) : ''}</small></span></a></li>`;
     }).join('')}</ul>` : '<p class="quiet">Finish a round and it is kept here, with your best and average scores.</p>'}
     <div class="links"><a class="plain" href="#/settings">Back up or restore rounds</a></div>
@@ -386,6 +506,8 @@ function settingsScreen() {
       <label>Distances in<select name="unit"><option value="yd">Yards</option><option value="m" ${metric() ? 'selected' : ''}>Metres</option></select></label>
       <button class="main">Save settings</button>
     </form>
+    <section><h2>Your clubs</h2><p class="quiet">Suggestions on each hole use how far you hit each club.</p>
+      <div class="links"><a class="plain" href="#/clubs">${s.ownBag ? 'Edit your clubs' : 'Set your clubs'}</a></div></section>
     <section><h2>Your rounds</h2>
       <p class="quiet">Rounds are saved on this phone only. Clearing your browser data deletes them, so export a backup now and then. ${s.lastBackup ? `Last export: ${niceDate(s.lastBackup)}.` : 'You have not exported one yet.'}</p>
       <div class="links"><button class="plain" data-act="backup">Export backup</button>
@@ -393,6 +515,21 @@ function settingsScreen() {
       <button class="plain" data-act="pick">Restore a backup</button></div>
       <input type="file" id="file" accept=".json,application/json" hidden></section>
   </div>`;
+}
+
+function clubsScreen() {
+  const { bag, ownBag } = db.settings;
+  app.innerHTML = `
+  <header class="top"><nav><button type="button" data-act="back">Back</button></nav><h1>Your clubs</h1>
+  <p class="quiet">${ownBag ? 'Leave a club blank if you do not carry it.' : 'These are typical for a 15 handicap. Change them to your own.'}</p></header>
+  <form class="body" data-form="clubs">
+    <section><h2>Quick start</h2><p class="quiet">Enter how far you hit a 7 iron and the rest are estimated from it.</p>
+      <div class="search"><input id="seven" type="number" inputmode="numeric" min="50" max="230" aria-label="7 iron distance in ${metric() ? 'metres' : 'yards'}" placeholder="7 iron, ${metric() ? 'metres' : 'yards'}">
+      <button type="button" data-act="scale">Fill in</button></div></section>
+    <section><h2>Distances in ${metric() ? 'metres' : 'yards'}</h2><p class="quiet">Use a normal shot on a calm, mild day. Leave a club blank if you do not carry it.</p>
+    <div class="bag">${caddie.CLUBS.map(([name], i) => `<label>${name}<input name="c${i}" type="number" inputmode="numeric" min="20" max="400" value="${dist(bag[name]) ?? ''}"></label>`).join('')}</div></section>
+    <button class="main">Save clubs</button>
+  </form>`;
 }
 
 function download(name, text, type) {
@@ -434,6 +571,9 @@ const actions = {
     if (!r.finished && t.played < r.holes.length &&
       !confirm(`You have scored ${t.played} of ${r.holes.length} holes. Finish anyway?`)) return;
     r.finished = true;
+    // The hourly forecast has done its job; keep only tee off.
+    const tee = r.teeTime && caddie.atHour(r.weather, caddie.teeHour(r.teeTime));
+    if (tee) r.weather = [tee];
     store('rounds');
     toast('Round saved');
     go(`#/card/${r.id}`);
@@ -458,6 +598,16 @@ const actions = {
     settingsScreen();
   },
   csv: () => download(`golf-rounds-${today()}.csv`, '\ufeff' + core.toCsv(db.rounds), 'text/csv'),
+  back: () => history.length > 1 ? history.back() : go('#/settings'),
+  scale: () => {
+    const seven = +document.getElementById('seven').value;
+    if (!seven) return toast('Enter your 7 iron distance first');
+    const inputs = caddie.CLUBS.map(([name], i) => [name, app.querySelector(`[name="c${i}"]`)]);
+    const carried = inputs.filter(([, el]) => el.value).map(([name]) => name);
+    const filled = caddie.scaleBag(carried, seven);
+    for (const [name, el] of inputs) if (filled[name]) el.value = filled[name];
+    toast('Filled in. Check them, then save.');
+  },
   pick: () => document.getElementById('file').click()
 };
 
@@ -473,7 +623,8 @@ const forms = {
       scores: holes.map(() => null), putts: holes.map(() => null)
     }));
     if (!players.length) return toast('Enter your name first');
-    const r = { id: Date.now().toString(36), date: f.get('date'), courseId: c.id, courseName: c.name, tee: c.tees[tee].name, finished: false, holes, players };
+    const r = { id: Date.now().toString(36), date: f.get('date'), courseId: c.id, courseName: c.name, tee: c.tees[tee].name, teeTime: f.get('time'), weather: null, advice: f.get('advice') === 'on', finished: false, holes, players };
+    if (forecast?.key === `${c.id} ${r.date}`) Object.assign(r, { weather: forecast.hours, weatherAt: forecast.fetched });
     db.rounds.push(r);
     c.lastTee = tee;
     Object.assign(db.settings, { name: players[0].name, handicap: players[0].handicap });
@@ -497,6 +648,20 @@ const forms = {
     toast('Course saved');
     go(`#/course/${enc(c.id)}`);
   },
+  clubs: f => {
+    const bag = {};
+    caddie.CLUBS.forEach(([name], i) => {
+      const typed = +f.get('c' + i);
+      if (!typed) return;
+      const old = db.settings.bag[name];
+      bag[name] = typed === dist(old) ? old : Math.round(metric() ? typed * core.YARD : typed);
+    });
+    if (!Object.keys(bag).length) return toast('Enter a distance for at least one club');
+    Object.assign(db.settings, { bag, ownBag: true });
+    store('settings');
+    toast('Clubs saved');
+    actions.back();
+  },
   settings: f => {
     Object.assign(db.settings, { name: f.get('name').trim() || 'Me', handicap: handicapOf(f.get('handicap')), unit: f.get('unit') });
     store('settings');
@@ -516,6 +681,7 @@ app.addEventListener('submit', e => {
 app.addEventListener('change', e => {
   const el = e.target;
   if (el.id === 'file' && el.files[0]) { restore(el.files[0]); el.value = ''; }
+  if (el.dataset.act === 'when') showForecast();
   if (el.dataset.act === 'filter') { session.filter = el.value; historyScreen(); }
   if (el.dataset.act === 'tee') {
     const c = db.courses[el.form.dataset.id];
@@ -532,7 +698,7 @@ const route = () => location.hash.replace(/^#\/?/, '').split('/').map(decodeURIC
 function render() {
   const [name, a, b] = route();
   if (name !== 'round') stopGps();
-  ({ course: courseScreen, edit: editCourse, round: roundScreen, card: cardScreen, history: historyScreen, settings: settingsScreen }[name] || home)(a, b);
+  ({ course: courseScreen, edit: editCourse, round: roundScreen, card: cardScreen, history: historyScreen, settings: settingsScreen, clubs: clubsScreen }[name] || home)(a, b);
   scrollTo(0, 0);
 }
 

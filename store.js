@@ -1,4 +1,6 @@
 // Everything the player owns lives in this browser's localStorage.
+import { defaultBag } from './caddie.js';
+
 const PREFIX = 'golf-scorecard.';
 
 function load(key, fallback) {
@@ -9,7 +11,7 @@ function load(key, fallback) {
 export const db = {
   rounds: load('rounds', []),
   courses: load('courses', {}),
-  settings: { name: 'Me', handicap: 0, unit: 'yd', lastBackup: null, ...load('settings', {}) }
+  settings: { name: 'Me', handicap: 0, unit: 'yd', lastBackup: null, bag: defaultBag(), ownBag: false, ...load('settings', {}) }
 };
 
 export function save(key) {
