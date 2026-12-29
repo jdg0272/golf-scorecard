@@ -1,0 +1,35 @@
+/* A ball pitches onto the green, bounces, rolls and drops. Plays once per opening, 2.8s, tap to skip. */
+#splash { position: fixed; inset: 0; z-index: 20; overflow: hidden; background: #C4E3EC; animation: leave .35s ease-in 2.45s forwards; }
+.no-splash #splash { display: none; }
+#splash svg { width: 100%; height: 100%; overflow: visible; display: block; }
+#splash text { font-size: 40px; font-weight: 700; letter-spacing: -.02em; fill: #0F4C3A; text-anchor: middle; }
+#splash .travel { animation: travel 1.6s linear .15s both; }
+#splash .hop { animation: hop 1.6s .15s both; }
+#splash .spin { animation: spin 1.6s linear .15s both; }
+#splash .shade { animation: shade 1.6s linear .15s both; }
+#splash .drop { opacity: 0; animation: drop .22s cubic-bezier(.5, 0, 1, 1) 1.75s forwards; }
+#splash .flag { transform-origin: 262px 322px; animation: wave .5s ease-in-out 1.85s 1; }
+
+@keyframes travel {
+  0% { transform: translate(40px, 850px) scale(3.4); }
+  45% { transform: translate(163px, 566px) scale(1.15); }
+  65% { transform: translate(199px, 530px) scale(.9); }
+  78% { transform: translate(221px, 510px) scale(.78); }
+  90% { transform: translate(246px, 489px) scale(.67); }
+  99.9% { transform: translate(262px, 476px) scale(.62); opacity: 1; }
+  100% { transform: translate(262px, 476px) scale(.62); opacity: 0; }
+}
+@keyframes hop {
+  0% { transform: translateY(0); animation-timing-function: cubic-bezier(.2, .6, .5, 1); }
+  22% { transform: translateY(-145px); animation-timing-function: cubic-bezier(.5, 0, .85, .5); }
+  45% { transform: translateY(0); animation-timing-function: cubic-bezier(.2, .6, .5, 1); }
+  55% { transform: translateY(-58px); animation-timing-function: cubic-bezier(.5, 0, .85, .5); }
+  65% { transform: translateY(0); animation-timing-function: cubic-bezier(.2, .6, .5, 1); }
+  71% { transform: translateY(-16px); animation-timing-function: cubic-bezier(.5, 0, .85, .5); }
+  78%, 100% { transform: translateY(0); }
+}
+@keyframes spin { to { transform: rotate(900deg); } }
+@keyframes shade { 0%, 45%, 65%, 78%, 100% { opacity: .3; } 22% { opacity: .06; } 55% { opacity: .16; } }
+@keyframes drop { 0% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(36px); opacity: 1; } }
+@keyframes wave { 30% { transform: skewY(9deg); } 65% { transform: skewY(-6deg); } }
+@keyframes leave { to { opacity: 0; visibility: hidden; } }

@@ -12,8 +12,23 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="splash.css">
+<script src="splash.js"></script>
 </head>
 <body>
+<div id="splash" aria-hidden="true">
+<svg viewBox="0 0 390 844">
+<path d="M-2000 430C-900 330-300 400 60 372S500 330 900 380 2000 340 2600 400V3000H-2000Z" fill="#7DB88E"/>
+<path d="M-2000 470C-900 420-200 440 120 420S520 440 1000 420 2000 450 2600 430V3000H-2000Z" fill="#2F7A55"/>
+<ellipse cx="235" cy="520" rx="270" ry="82" fill="#8CCB9B"/>
+<text x="195" y="210">Golf Scorecard</text>
+<ellipse cx="262" cy="476" rx="15" ry="5.5" fill="#0A3A2C"/>
+<path d="M262 476V322" stroke="#fff" stroke-width="4"/><path class="flag" d="M262 322l58 20-58 20z" fill="#FFD23F"/>
+<clipPath id="cup"><path d="M200 400H330V476H277A15 5.5 0 0 1 247 476H200Z"/></clipPath>
+<g clip-path="url(#cup)"><g class="drop"><g transform="translate(262 476) scale(.62)"><circle cy="-18" r="18" fill="#fff"/><g transform="translate(0 -18)"><g fill="#C3CED2"><circle cx="-7" cy="-7" r="2.2"/><circle cx="2" cy="-10" r="2.2"/><circle cx="9" cy="-3" r="2.2"/><circle cx="0" cy="-1" r="2.2"/><circle cx="-9" cy="3" r="2.2"/><circle cx="6" cy="7" r="2.2"/><circle cx="-3" cy="9" r="2.2"/></g></g></g></g></g>
+<g class="travel"><ellipse class="shade" cy="1" rx="16" ry="5"/><g class="hop"><circle cy="-18" r="18" fill="#fff"/><g transform="translate(0 -18)"><g class="spin" fill="#C3CED2"><circle cx="-7" cy="-7" r="2.2"/><circle cx="2" cy="-10" r="2.2"/><circle cx="9" cy="-3" r="2.2"/><circle cx="0" cy="-1" r="2.2"/><circle cx="-9" cy="3" r="2.2"/><circle cx="6" cy="7" r="2.2"/><circle cx="-3" cy="9" r="2.2"/></g></g></g></g>
+</svg>
+</div>
 <main id="app"></main>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript>Golf Scorecard needs JavaScript turned on.</noscript>
