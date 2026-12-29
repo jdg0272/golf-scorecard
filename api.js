@@ -1,3 +1,4 @@
+import { weatherUrl, parseWeather } from './caddie.js';
 import { nearbyQuery, holesQuery, parseNearby, parseCourses } from './core.js';
 
 // Community-run servers. The second is only tried when the first is down or busy.
@@ -46,7 +47,13 @@ export async function coursesNear(lat, lon) {
   return [];
 }
 
-export const loadCourses = async club => parseCourses(await overpass(holesQuery(club)), club);
+export async function loadCourses(club) {
+  const b = club.bounds;
+  const at = [(b.minlat + b.maxlat) / 2, (b.minlon + b.maxlon) / 2];
+  return parseCourses(await overpass(holesQuery(club)), club).map(c => ({ ...c, at }));
+}
+
+export const loadWeather = async (at, date) => parseWeather(await getJson(weatherUrl(at, date), {}, 12000));
 
 const places = new Map();
 export async function findPlace(text) {

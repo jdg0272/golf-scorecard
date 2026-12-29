@@ -1,5 +1,7 @@
 // Pure logic: map data in, courses and scores out. No DOM or network here.
 
+import { cleanWeather, atHour, teeHour, sky } from './caddie.js';
+
 export const YARD = 1.09361; // yards per metre
 
 export function metres(a, b) {
@@ -257,9 +259,12 @@ export function toCsv(rounds) {
     if (/^[=+\-@\t]/.test(s) && !/^-?\d+$/.test(s)) s = `'${s}`;
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const rows = [['Date', 'Course', 'Player', 'Hole', 'Par', 'Yards', 'Stroke index', 'Score', 'Putts']];
-  for (const r of rounds) for (const p of r.players) r.holes.forEach((h, i) =>
-    rows.push([r.date, r.courseName, p.name, h.n, h.par, h.yds, h.si, p.scores[i], p.putts?.[i]]));
+  const rows = [['Date', 'Course', 'Player', 'Hole', 'Par', 'Yards', 'Stroke index', 'Score', 'Putts', 'Tee off', 'Temp C', 'Wind mph', 'Weather']];
+  for (const r of rounds) {
+    const w = r.teeTime ? atHour(r.weather, teeHour(r.teeTime)) : null;
+    for (const p of r.players) r.holes.forEach((h, i) => rows.push([r.date, r.courseName, p.name, h.n, h.par,
+      h.yds, h.si, p.scores[i], p.putts?.[i], r.teeTime, w?.temp, w?.wind, w && sky(w.code)]));
+  }
   return rows.map(r => r.map(cell).join(',')).join('\r\n');
 }
 
@@ -274,6 +279,7 @@ export function cleanRound(r) {
     id: String(r.id).replace(/[^\w-]/g, '').slice(0, 40), date: r.date,
     courseId: String(r.courseId ?? ''), courseName: String(r.courseName ?? 'Course').slice(0, 120),
     tee: String(r.tee ?? '').slice(0, 60), finished: r.finished === true,
+    advice: r.advice !== false, teeTime: /^\d{2}:\d{2}$/.test(r.teeTime) ? r.teeTime : null, weather: cleanWeather(r.weather),
     holes: r.holes.map((h, i) => ({
       n: num(h.n) || i + 1, k: num(h.k) ?? i, par: num(h.par) || 4,
       si: num(h.si) || null, yds: num(h.yds) || null, name: String(h.name ?? '').slice(0, 80)

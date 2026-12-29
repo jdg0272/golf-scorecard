@@ -6,6 +6,8 @@ A golf scoring web app for your phone. It finds the course you are at, loads eac
 
 - Finds nearby courses by GPS, or by club name, town or postcode
 - Shows par, distance, stroke index and the shape of each hole, with your live distance to the green
+- Shows the weather for your tee time and saves it with the round
+- Suggests a club for each shot from your own distances, the wind and the temperature
 - Scores up to four players, with putts for you and Stableford points from handicaps
 - Keeps past rounds, with best and average scores for each course
 - Exports a backup file, or a CSV for a spreadsheet
@@ -32,9 +34,22 @@ Courses come from [OpenStreetMap](https://www.openstreetmap.org/copyright), © O
 
 Lookups use the community servers at overpass.private.coffee, then overpass-api.de if the first is busy, and nominatim.openstreetmap.org, then photon.komoot.io, for name searches. They are for light personal use. If many people start using this app, move it to a paid or self-hosted Overpass server by changing `SERVERS` in `api.js` and the `connect-src` line in `index.html`.
 
+## Weather and club suggestions
+
+Weather comes from [Open-Meteo](https://open-meteo.com/) (CC BY 4.0, free for non-commercial use), up to 15 days ahead.
+
+Set your distances under Settings, Your clubs. Each suggestion starts from the hole's length, or from your GPS position once you leave the tee, then adjusts it:
+
+- 1% longer for each mph of headwind, 0.5% shorter for each mph of tailwind
+- About 1% longer for every 5°C below 15°C, and shorter above it
+
+It then picks the club closest to that distance. It knows nothing about slopes, bunkers, water, trees or your lie. Those rules live in `caddie.js`.
+
+Rule 4.3a of golf allows distances and weather forecasts during a round, but not club recommendations or "plays like" distances. For a competition, or any round that counts for handicap, turn club suggestions off when you start the round.
+
 ## Privacy
 
-Rounds are stored in your browser and nowhere else. Finding courses sends your location or search text to the servers above.
+Rounds are stored in your browser and nowhere else. Finding courses sends your location or search text to the servers above, and weather requests send the course's position to Open-Meteo.
 
 ## Run it locally
 
