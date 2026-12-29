@@ -5,7 +5,12 @@ const SERVERS = [
   'https://overpass.private.coffee/api/interpreter',
   'https://overpass-api.de/api/interpreter'
 ];
-const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
+const PLACE_SERVERS = [
+  { url: 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=',
+    read: hits => hits[0] && { lat: +hits[0].lat, lon: +hits[0].lon } },
+  { url: 'https://photon.komoot.io/api/?limit=1&q=',
+    read: hits => hits.features[0] && { lat: hits.features[0].geometry.coordinates[1], lon: hits.features[0].geometry.coordinates[0] } }
+];
 
 async function getJson(url, options = {}, ms = 20000) {
   const control = new AbortController();
@@ -46,14 +51,20 @@ export const loadCourses = async club => parseCourses(await overpass(holesQuery(
 const places = new Map();
 export async function findPlace(text) {
   const key = text.trim().toLowerCase();
-  if (!places.has(key)) {
-    const url = `${NOMINATIM}?format=jsonv2&limit=1&q=${encodeURIComponent(key)}`;
-    let hits;
-    try { hits = await getJson(url); }
-    catch { throw new Error('Place search is not responding. Check your signal, then try again.'); }
-    places.set(key, hits[0] ? { lat: +hits[0].lat, lon: +hits[0].lon } : null);
+  if (places.has(key)) return places.get(key);
+  let answered = false;
+  for (const { url, read } of PLACE_SERVERS) {
+    try {
+      const at = read(await getJson(url + encodeURIComponent(key), {}, 10000));
+      answered = true;
+      if (at) {
+        places.set(key, at);
+        return at;
+      }
+    } catch { /* try the next server */ }
   }
-  return places.get(key);
+  if (answered) return null;
+  throw new Error('Place search is not responding. Check your signal, then try again.');
 }
 
 export function whereAmI() {

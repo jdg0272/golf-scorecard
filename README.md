@@ -30,7 +30,7 @@ Courses come from [OpenStreetMap](https://www.openstreetmap.org/copyright), © O
 
 **Edit course** corrects any figure on your phone.
 
-Lookups use the community servers at overpass.private.coffee, then overpass-api.de if the first is busy, and nominatim.openstreetmap.org for name searches. They are for light personal use. If many people start using this app, move it to a paid or self-hosted Overpass server by changing `SERVERS` in `api.js` and the `connect-src` line in `index.html`.
+Lookups use the community servers at overpass.private.coffee, then overpass-api.de if the first is busy, and nominatim.openstreetmap.org, then photon.komoot.io, for name searches. They are for light personal use. If many people start using this app, move it to a paid or self-hosted Overpass server by changing `SERVERS` in `api.js` and the `connect-src` line in `index.html`.
 
 ## Privacy
 
