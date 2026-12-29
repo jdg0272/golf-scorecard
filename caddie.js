@@ -93,24 +93,84 @@ export function playsLike(yards, direction, weather) {
 const nearest = (clubs, yards) => clubs.reduce((best, c) =>
   Math.abs(c.yds - yards) < Math.abs(best.yds - yards) ? c : best);
 
-export function chooseClub({ yards, direction, finish, weather, bag, fromTee }) {
+const flat = () => 0;
+const small = yards => Math.abs(yards) < 3 ? 0 : yards; // height data is too coarse for less
+
+// rise(d) is the climb in yards to a point d yards on. hazards are distances ahead in yards.
+export function chooseClub({ yards, direction, finish, weather, bag, fromTee, rise = flat, hazards = [] }) {
   if (!yards) return null;
   const all = Object.entries(bag).map(([name, yds]) => ({ name, yds }))
     .filter(c => c.yds > 0).sort((a, b) => b.yds - a.yds);
   const grounded = all.filter(c => c.name !== 'Driver');
   const clubs = fromTee || !grounded.length ? all : grounded;
   if (!clubs.length) return null;
-  const plays = Math.round(playsLike(yards, direction, weather));
+  const level = playsLike(yards, direction, weather);
+  const plays = Math.max(1, Math.round(level + small(rise(yards))));
   const shortest = clubs.at(-1), longest = clubs[0];
   if (yards < 30) return { clubs: ['Chip on'], plays, left: 0 };
   if (plays < shortest.yds * 0.85) return { clubs: [`Half ${shortest.name.toLowerCase()}`], plays, left: 0 };
   if (plays <= longest.yds + 8) return { clubs: [nearest(clubs, plays).name], plays, left: 0 };
 
-  // Out of range: longest club, then whatever the remainder calls for. Shows three shots at most.
-  const left = Math.round(yards - longest.yds * yards / plays);
-  const next = chooseClub({ yards: left, direction: finish ?? direction, weather, bag, fromTee: false });
-  return { clubs: [longest.name, ...next.clubs].slice(0, 3), plays, left };
+  // Out of range. Take the longest club that does not finish in trouble, then
+  // whatever the remainder calls for. Shows three shots at most.
+  const lands = c => {
+    const carry = c.yds * yards / level;
+    return Math.min(yards - 1, carry - small(rise(carry)));
+  };
+  const trouble = c => hazards.find(z => z.gap < 22 && lands(c) > z.near - 10 && lands(c) < z.far + 10);
+  const first = clubs.find(c => c.yds >= longest.yds * 0.7 && !trouble(c)) || longest;
+  const gone = lands(first), left = Math.round(yards - gone);
+  const next = chooseClub({
+    yards: left, direction: finish ?? direction, weather, bag, fromTee: false,
+    rise: d => rise(gone + d) - rise(gone), hazards: hazards.map(z => ({ ...z, near: z.near - gone, far: z.far - gone }))
+  });
+  const blocked = trouble(longest);
+  return {
+    clubs: [first.name, ...next.clubs].slice(0, 3), plays, left,
+    risk: blocked ? { club: longest.name, hazard: blocked, avoided: first !== longest } : null
+  };
 }
+
+// ---------- Learning from measured shots ----------
+
+export const ENOUGH = 5;
+
+const median = list => {
+  const s = [...list].sort((a, b) => a - b), i = s.length >> 1;
+  return s.length % 2 ? s[i] : (s[i - 1] + s[i]) / 2;
+};
+
+// Typical distance per club over its last 20 shots, leaving out mishits. Only
+// finished rounds count, so nothing from the round in progress feeds back into it.
+export function learned(rounds) {
+  const shots = {};
+  for (const r of [...rounds].filter(r => r.finished).sort((a, b) => b.date.localeCompare(a.date))) {
+    for (const s of r.shots || []) (shots[s.club] ||= []).push(s.calm);
+  }
+  return Object.fromEntries(Object.entries(shots).map(([club, list]) => {
+    const recent = list.slice(0, 20), middle = median(recent);
+    return [club, { count: list.length, yds: Math.round(median(recent.filter(d => d >= middle * 0.75))) }];
+  }));
+}
+
+export function bagInUse(settings, rounds) {
+  if (settings.learn === false) return settings.bag;
+  const known = learned(rounds);
+  return Object.fromEntries(Object.entries(settings.bag).map(([club, yds]) =>
+    [club, known[club]?.count >= ENOUGH ? known[club].yds : yds]));
+}
+
+const isClub = name => CLUBS.some(([n]) => n === name);
+const inRange = v => Number.isFinite(v) && v >= 5 && v <= 450;
+
+export function cleanBag(bag) {
+  const out = Object.fromEntries(Object.entries(bag || {}).filter(([n, v]) => isClub(n) && inRange(v)).map(([n, v]) => [n, Math.round(v)]));
+  return Object.keys(out).length ? out : defaultBag();
+}
+
+export const cleanShots = shots => (Array.isArray(shots) ? shots : []).slice(0, 200)
+  .filter(s => s && isClub(s.club) && inRange(s.yds) && inRange(s.calm) && Number.isInteger(s.hole) && s.hole >= 0 && s.hole < 36)
+  .map(s => ({ hole: s.hole, club: s.club, yds: Math.round(s.yds), calm: Math.round(s.calm) }));
 
 export function windText(direction, weather) {
   if (!weather || direction == null) return '';

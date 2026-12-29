@@ -1,6 +1,6 @@
 // Pure logic: map data in, courses and scores out. No DOM or network here.
 
-import { cleanWeather, atHour, teeHour, sky } from './caddie.js';
+import { cleanWeather, cleanShots, atHour, teeHour, sky } from './caddie.js';
 
 export const YARD = 1.09361; // yards per metre
 
@@ -280,6 +280,7 @@ export function cleanRound(r) {
     courseId: String(r.courseId ?? ''), courseName: String(r.courseName ?? 'Course').slice(0, 120),
     tee: String(r.tee ?? '').slice(0, 60), finished: r.finished === true,
     advice: r.advice !== false, teeTime: /^\d{2}:\d{2}$/.test(r.teeTime) ? r.teeTime : null, weather: cleanWeather(r.weather),
+    shots: cleanShots(r.shots), updated: Number.isFinite(r.updated) ? r.updated : 0,
     holes: r.holes.map((h, i) => ({
       n: num(h.n) || i + 1, k: num(h.k) ?? i, par: num(h.par) || 4,
       si: num(h.si) || null, yds: num(h.yds) || null, name: String(h.name ?? '').slice(0, 80)
@@ -289,4 +290,34 @@ export function cleanRound(r) {
       scores: list(p.scores), putts: list(p.putts)
     }))
   };
+}
+
+export function cleanCourse(c) {
+  if (!c || !Array.isArray(c.holes) || !c.holes.length || c.holes.length > 36 || !Array.isArray(c.tees) || !c.tees.length) return null;
+  const num = (v, low, high) => Number.isFinite(v) && v >= low && v <= high ? v : null;
+  const spot = p => Array.isArray(p) && num(p[0], -90, 90) != null && num(p[1], -180, 180) != null ? [p[0], p[1]] : null;
+  const path = l => Array.isArray(l) && l.length > 1 && l.length < 100 && l.every(spot) ? l.map(spot) : null;
+  return {
+    id: String(c.id).slice(0, 200), name: String(c.name ?? 'Course').slice(0, 120), at: spot(c.at),
+    listedPar: num(c.listedPar, 1, 300), mapped: num(c.mapped, 0, 36) || 0, checked: c.checked === true,
+    updated: num(c.updated, 0, 1e14) || 0, lastTee: num(c.lastTee, 0, 20) || 0,
+    holes: c.holes.map((h, i) => ({
+      n: num(h?.n, 1, 36) || i + 1, par: num(h?.par, 2, 7) || 4, guess: h?.guess === true,
+      si: num(h?.si, 1, 36), name: String(h?.name ?? '').slice(0, 80), line: path(h?.line)
+    })),
+    tees: c.tees.slice(0, 20).map(t => ({
+      name: String(t?.name ?? 'Tees').slice(0, 60), yds: c.holes.map((_, i) => num(t?.yds?.[i], 1, 2000))
+    }))
+  };
+}
+
+// The copy changed most recently wins; deleted ids never come back.
+export function mergeById(mine, theirs, deleted) {
+  const all = new Map(mine.map(r => [r.id, r]));
+  for (const r of theirs) {
+    const old = all.get(r.id);
+    if (!old || (r.updated || 0) > (old.updated || 0)) all.set(r.id, r);
+  }
+  for (const id of deleted) all.delete(id);
+  return [...all.values()];
 }

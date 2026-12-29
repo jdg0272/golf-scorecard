@@ -5,11 +5,14 @@ A golf scoring web app for your phone. It finds the course you are at, loads eac
 ## What it does
 
 - Finds nearby courses by GPS, or by club name, town or postcode
-- Shows par, distance, stroke index and the shape of each hole, with your live distance to the green
+- Shows par, distance, stroke index and the shape of each hole, with live distances to the front, middle and back of the green
+- Draws bunkers and water, and lists how far they are
 - Shows the weather for your tee time and saves it with the round
-- Suggests a club for each shot from your own distances, the wind and the temperature
+- Suggests a club for each shot from your own distances, the wind, temperature, slope and hazards
+- Measures your shots by GPS and learns how far you hit each club
 - Scores up to four players, with putts for you and Stableford points from handicaps
 - Keeps past rounds, with best and average scores for each course
+- Backs up to a private GitHub repository after each round
 - Exports a backup file, or a CSV for a spreadsheet
 - Works without signal once a course has been opened
 
@@ -43,13 +46,27 @@ Set your distances under Settings, Your clubs. Each suggestion starts from the h
 - 1% longer for each mph of headwind, 0.5% shorter for each mph of tailwind
 - About 1% longer for every 5°C below 15°C, and shorter above it
 
-It then picks the club closest to that distance. It knows nothing about slopes, bunkers, water, trees or your lie. Those rules live in `caddie.js`.
+- One yard longer for each yard uphill, one shorter for each yard downhill
+
+It then picks the club closest to that distance. When the green is out of reach, it takes a shorter club if the longest would finish in a mapped bunker or pond.
+
+Heights come from a 90 m grid (Copernicus GLO-90, through Open-Meteo), so small rises are missed and the figure is approximate. The app knows nothing about trees, out of bounds or your lie. Those rules live in `caddie.js`.
 
 Rule 4.3a of golf allows distances and weather forecasts during a round, but not club recommendations or "plays like" distances. For a competition, or any round that counts for handicap, turn club suggestions off when you start the round.
 
+## Measuring shots
+
+On a hole, pick the club, tap **Hit from here**, then **At my ball** when you get there. It needs a GPS fix within 20 m. Each distance is converted to a calm, level, mild day. After five shots with a club in finished rounds, suggestions use your typical distance, ignoring mishits. Measure full shots only.
+
+## Automatic backup
+
+Under Settings, Backup and restore, connect a **private** repository with a fine-grained GitHub access key that covers only that repository, with Contents: Read and write. The app writes `rounds.json` there whenever a finished round, your clubs or a corrected course changes, and merges changes from your other devices. Deleting a round deletes it everywhere; the repository's history still has the old version.
+
+The key is kept in the browser's local storage and is never included in a backup. Other GitHub Pages sites under the same account share that storage, so do not host code you do not trust there.
+
 ## Privacy
 
-Rounds are stored in your browser and nowhere else. Finding courses sends your location or search text to the servers above, and weather requests send the course's position to Open-Meteo.
+Rounds are stored in your browser and, if you connect it, your private backup repository. Finding courses sends your location or search text to the servers above, and weather and height requests send the course's position to Open-Meteo.
 
 ## Run it locally
 

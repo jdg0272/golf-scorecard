@@ -1,4 +1,5 @@
 import { weatherUrl, parseWeather } from './caddie.js';
+import { featuresQuery, addFeatures, heightPoints, addHeights } from './ground.js';
 import { nearbyQuery, holesQuery, parseNearby, parseCourses } from './core.js';
 
 // Community-run servers. The second is only tried when the first is down or busy.
@@ -84,4 +85,30 @@ export function whereAmI() {
         : 'Your phone could not get a location fix. Try again outside, or search by name.')),
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
   });
+}
+
+// Greens, hazards and heights load after the course itself, so a busy server never holds up play.
+// Each part is marked once done; returns true if anything was added.
+export async function enrich(course) {
+  if (!course.holes.some(h => h.line)) return false;
+  const jobs = [];
+  if (!course.hasFeatures) jobs.push(overpass(featuresQuery(course)).then(data => {
+    addFeatures(course, data);
+    course.hasFeatures = true;
+  }));
+  if (!course.hasHeights) jobs.push(loadHeights(heightPoints(course)).then(list => {
+    addHeights(course, list);
+    course.hasHeights = true;
+  }));
+  return (await Promise.allSettled(jobs)).some(r => r.status === 'fulfilled');
+}
+
+async function loadHeights(points) {
+  const out = [];
+  for (let i = 0; i < points.length; i += 100) {
+    const part = points.slice(i, i + 100);
+    const list = k => part.map(p => p[k].toFixed(5)).join(',');
+    out.push(...(await getJson(`https://api.open-meteo.com/v1/elevation?latitude=${list(0)}&longitude=${list(1)}`, {}, 12000)).elevation);
+  }
+  return out;
 }
