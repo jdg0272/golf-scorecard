@@ -49,16 +49,22 @@ label { display: grid; gap: 5px; font-size: 15px; font-weight: 600; }
 .bag { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; margin-top: 12px; }
 
 /* Hole screen */
-.hole { background: var(--green); color: #fff; padding: calc(env(safe-area-inset-top) + 8px) 20px 0; display: grid; grid-template-columns: 1fr 42%; grid-template-rows: auto 1fr; flex: 1 1 250px; min-height: 240px; }
+.hole { background: var(--green); color: #fff; padding: calc(env(safe-area-inset-top) + 8px) 20px 0; display: grid; grid-template-columns: 1fr 42%; grid-template-rows: auto 1fr; flex: 1 0 auto; min-height: 240px; }
 .hole nav { grid-column: 1 / -1; display: flex; justify-content: space-between; margin: 0 -8px; }
 .hole nav a { color: #fff; padding: 12px 8px; min-height: 44px; }
-.facts { align-self: center; padding-bottom: 16px; min-width: 0; }
+.facts { align-self: center; padding-bottom: 12px; min-width: 0; }
 .facts h1 { font-size: 22px; font-weight: 600; }
 .facts .name { color: #C5DDD0; margin-top: 2px; overflow-wrap: anywhere; }
 .facts .dist { font-size: 68px; line-height: 1; font-weight: 700; letter-spacing: -.03em; margin-top: 14px; }
 .facts .dist small { font-size: 19px; letter-spacing: 0; font-weight: 500; }
 .facts .par { font-size: 19px; margin-top: 8px; }
-.facts .gps { margin-top: 12px; color: var(--flag); font-weight: 600; font-size: 17px; min-height: 24px; }
+.gps { margin-top: 12px; min-height: 24px; }
+.gps dl { display: flex; gap: 16px; margin: 0; }
+.gps dt { font-size: 14px; color: #C5DDD0; }
+.gps dd { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.15; }
+.gps .live dd, .gps .one { color: var(--flag); }
+.gps .one { font-weight: 600; font-size: 17px; }
+.gps .from { font-size: 14px; color: #C5DDD0; margin-top: 2px; }
 #map { position: relative; min-height: 180px; }
 .map { position: absolute; inset: 0; width: 100%; height: 100%; }
 .scores { padding: 6px 20px 0; }
@@ -72,7 +78,7 @@ label { display: grid; gap: 5px; font-size: 15px; font-weight: 600; }
 .row.putts { min-height: 58px; }
 .row.putts .step { height: 44px; width: 44px; margin: auto; font-size: 24px; }
 .row.putts .value { font-size: 24px; }
-.turn { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; padding: 14px 20px calc(env(safe-area-inset-bottom) + 14px); }
+.turn { position: sticky; bottom: 0; background: var(--paper); margin-top: auto; display: grid; grid-template-columns: 1fr 2fr; gap: 10px; padding: 14px 20px calc(env(safe-area-inset-bottom) + 14px); }
 .turn .prev { min-height: 54px; border: 1px solid #7E938A; border-radius: 6px; font-weight: 600; text-align: center; text-decoration: none; color: inherit; display: grid; place-items: center; }
 
 .advice { background: var(--rough); color: #fff; padding: 12px 20px 14px; font-size: 15px; line-height: 1.4; }
@@ -81,7 +87,17 @@ label { display: grid; gap: 5px; font-size: 15px; font-weight: 600; }
 .advice .quiet { color: #C5DDD0; }
 .advice a { color: #fff; display: inline-block; padding: 6px 0 2px; }
 
+.track { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 20px; border-bottom: 1px solid var(--rule); }
+.track select, .track p { flex: 1; min-width: 0; }
+.track .last { flex-basis: 100%; font-size: 15px; color: var(--quiet); }
+.track .last button { text-decoration: underline; min-height: 40px; padding: 0 8px; }
+.mini { min-height: 48px; padding: 0 14px; border-radius: 6px; border: 1px solid #7E938A; font-weight: 600; }
+.mini.go { background: var(--green); border-color: var(--green); color: #fff; }
+
 /* Scorecard */
+.shots { margin: 6px 0 0; padding: 0; list-style: none; line-height: 1.7; }
+.bag small { font-weight: 500; color: var(--quiet); font-size: 14px; }
+ol.quiet { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
 .scroll { overflow-x: auto; margin: 0 -20px; padding: 0 20px; }
 table { border-collapse: collapse; width: 100%; font-size: 16px; }
 th, td { padding: 6px 7px; text-align: center; border-bottom: 1px solid var(--rule); height: 42px; }

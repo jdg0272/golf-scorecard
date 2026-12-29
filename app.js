@@ -1,7 +1,9 @@
 import * as core from './core.js';
-import { db, save, findRound } from './store.js';
+import * as ground from './ground.js';
+import { db, save, findRound, snapshot, absorb } from './store.js';
+import { syncNow, queueSync, connect, disconnect } from './sync.js';
 import * as caddie from './caddie.js';
-import { coursesNear, loadCourses, findPlace, whereAmI, loadWeather } from './api.js';
+import { coursesNear, loadCourses, findPlace, whereAmI, loadWeather, enrich } from './api.js';
 
 const app = document.getElementById('app');
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c =>
@@ -37,6 +39,18 @@ function store(key) {
   if (!save(key)) toast('This phone has no storage left for the app. Export a backup, then delete old rounds.');
 }
 
+function storeRound(r) {
+  r.updated = Date.now();
+  store('rounds');
+  if (r.finished) queueSync();
+}
+
+function storeSettings(changes) {
+  Object.assign(db.settings, changes, { updated: Date.now() });
+  store('settings');
+  queueSync();
+}
+
 const go = hash => { location.hash = hash; };
 
 // ---------- Home ----------
@@ -57,6 +71,7 @@ function home() {
     </form>
   </header>
   <div class="body">
+    ${db.sync?.error ? `<p class="note">Your rounds are not being backed up. ${esc(db.sync.error)} <a href="#/backup">Fix backup</a></p>` : ''}
     ${session.status ? `<p class="quiet" role="status">${esc(session.status)}</p>` : ''}
     ${session.error ? `<p class="error" role="alert">${esc(session.error)}</p>` : ''}
     ${session.options ? `<section><h2>Which course?</h2><ul class="list">${session.options.map((c, i) => `
@@ -169,6 +184,7 @@ function courseScreen(id) {
       <button type="button" class="plain danger" data-act="drop" data-id="${esc(id)}">Remove course</button></div></section>
   </form>`;
   showForecast();
+  fillIn(c);
 }
 
 // ---------- Weather ----------
@@ -267,7 +283,8 @@ function editCourse(id) {
 
 // ---------- Playing ----------
 
-function holeMap(line, here) {
+function holeMap(hole, here) {
+  const line = hole?.line;
   if (!line) return '<div></div>';
   const [tee, green] = [line[0], line.at(-1)];
   const kx = Math.cos(tee[0] * Math.PI / 180) * 111195, ky = 111195;
@@ -292,66 +309,181 @@ function holeMap(line, here) {
     const [x, y] = place(turn(here));
     if (x > 0 && x < 160 && y > 0 && y < 320) you = `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="7" fill="#fff" stroke="#10231C" stroke-width="3"/>`;
   }
+  const area = shape => 'M' + shape.map(p => place(turn(p)).map(n => n.toFixed(1)).join(' ')).join('L') + 'Z';
   return `<svg class="map" viewBox="0 0 160 320" role="img" aria-label="Shape of the hole from tee to green">
     <path d="${path}" fill="none" stroke="#0A3A2C" stroke-width="62" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="${path}" fill="none" stroke="#4E9F6B" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
-    <circle cx="${fx}" cy="${fy}" r="21" fill="#8CCB9B"/>
+    ${(hole.hazards || []).map(z => `<path d="${area(z.shape)}" fill="${z.kind === 'water' ? '#4FA8D8' : '#F0DFA8'}"/>`).join('')}
+    ${hole.green ? `<path d="${area(hole.green)}" fill="#A9E2B4" stroke="#0A3A2C"/>` : `<circle cx="${fx}" cy="${fy}" r="14" fill="#A9E2B4"/>`}
     <rect x="${at[0][0] - 8}" y="${at[0][1] - 5}" width="16" height="10" rx="2" fill="#fff"/>
     <path d="M${fx} ${fy}v-38" stroke="#fff" stroke-width="3"/><path d="M${fx} ${fy - 38}l24 8-24 8z" fill="#FFD23F"/>${you}</svg>`;
 }
 
-// Works out where the next shot is from: your GPS position when you are on the hole, otherwise the tee.
-function advice(r, h, line) {
-  const hour = r.date === today() && !r.finished ? new Date().getHours() : caddie.teeHour(r.teeTime);
-  const weather = caddie.atHour(r.weather, hour) || caddie.atHour(r.weather, caddie.teeHour(r.teeTime));
-  let yards = h.yds, fromTee = true, direction = null, finish = null;
-  if (line) {
-    const green = line.at(-1);
-    direction = caddie.bearing(line[0], line[1]);
-    finish = caddie.bearing(line.at(-2), green);
-    if (gps && gps.accuracy <= 50) {
-      const toGreen = core.metres(gps.at, green) * core.YARD;
-      const toTee = core.metres(gps.at, line[0]) * core.YARD;
-      const length = core.metres(line[0], green) * core.YARD;
-      if (toTee > 45 && toGreen < length + 30) {
-        yards = Math.round(toGreen);
-        fromTee = false;
-        direction = caddie.bearing(gps.at, green);
-      }
-    }
+const holeOf = (r, h) => db.courses[r.courseId]?.holes[h.k] || {};
+const Y = core.YARD;
+
+// Fetches greens, hazards and heights once per course, trying again later if a server is busy.
+const filling = new Set();
+async function fillIn(c) {
+  if (!c || (c.hasFeatures && c.hasHeights) || filling.has(c.id)) return;
+  filling.add(c.id);
+  if (await enrich(c)) {
+    store('courses');
+    refreshGps();
   }
-  const pick = caddie.chooseClub({ yards, direction, finish, weather, bag: db.settings.bag, fromTee });
-  return { pick, weather, direction, fromTee, yards };
+  setTimeout(() => filling.delete(c.id), 60000);
 }
 
-function adviceHtml(r, h, line) {
-  const { pick, weather, direction, fromTee, yards } = advice(r, h, line);
-  if (r.advice === false) return weather ? `<p>${esc(weatherLine(weather))}</p>` : '';
+// Where the next shot is from: your GPS position once you are out on the hole, otherwise the tee.
+function standing(h, hole) {
+  const { line } = hole;
+  const tee = { onHole: false, yards: h.yds, from: 0, direction: null, finish: null, near: false };
+  if (!line) return tee;
+  const green = line.at(-1), length = ground.lineLength(line);
+  tee.direction = caddie.bearing(line[0], line[1]);
+  tee.finish = caddie.bearing(line.at(-2), green);
+  if (!gps || gps.accuracy > 50) return tee;
+  const toGreen = core.metres(gps.at, green);
+  tee.near = core.metres(gps.at, line[0]) < length + 300;
+  if (core.metres(gps.at, line[0]) < 40 || toGreen > length + 30) return tee;
+  return { onHole: true, near: true, yards: Math.round(toGreen * Y), from: Math.max(0, ground.project(line, gps.at).along),
+    direction: caddie.bearing(gps.at, green), finish: tee.finish };
+}
+
+function weatherNow(r) {
+  const hour = r.date === today() && !r.finished ? new Date().getHours() : caddie.teeHour(r.teeTime);
+  return caddie.atHour(r.weather, hour) || caddie.atHour(r.weather, caddie.teeHour(r.teeTime));
+}
+
+function advice(r, h) {
+  const hole = holeOf(r, h), at = standing(h, hole), weather = weatherNow(r);
+  const climb = hole.line ? ground.riseFrom(hole, at.from) : () => 0;
+  const rise = d => climb(d / Y) * Y;
+  const hazards = ground.hazardsAhead(hole, at.from).map(z => ({ ...z, near: z.near * Y, far: z.far * Y, gap: z.gap * Y }));
+  const pick = r.advice === false ? null : caddie.chooseClub({
+    ...at, weather, bag: caddie.bagInUse(db.settings, db.rounds), fromTee: !at.onHole, rise, hazards
+  });
+  return { pick, weather, hazards, at, climb: at.yards ? Math.round(rise(at.yards)) : 0 };
+}
+
+const hazardText = list => {
+  const text = list.slice(0, 3).map(z => `${z.kind} ${z.where} ${dist(z.near)} to ${dist(z.far)}`).join(', ');
+  return text ? `${text[0].toUpperCase()}${text.slice(1)} ${unit()}.` : '';
+};
+
+function adviceHtml(r, h) {
+  const { pick, weather, hazards, at, climb } = advice(r, h);
+  const ahead = hazardText(hazards);
+  if (r.advice === false) {
+    return `${ahead ? `<p>${esc(ahead)}</p>` : ''}${weather ? `<p class="quiet">${esc(weatherLine(weather))}</p>` : ''}`;
+  }
   const title = pick ? pick.clubs.map((c, i, all) => i ? `${i === all.length - 1 ? ', then ' : ', '}${c.toLowerCase()}` : c).join('')
     : h.yds ? 'Add your clubs to get a suggestion' : 'Add this hole\'s distance to get a club';
-  const why = pick ? [
-    `${fromTee ? 'From the tee' : 'From here'}${weather && Math.abs(pick.plays - yards) >= 3 ? `, plays ${dist(pick.plays)} ${unit()}` : ''}`,
-    caddie.windText(direction, weather)].filter(Boolean).join(', ') + '.' + (pick.left ? ` Leaves about ${dist(pick.left)} ${unit()}.` : '') : '';
+  const parts = pick ? [
+    `${at.onHole ? 'From here' : 'From the tee'}${Math.abs(pick.plays - at.yards) >= 3 ? `, plays ${dist(pick.plays)} ${unit()}` : ''}`,
+    Math.abs(climb) >= 3 ? `${dist(Math.abs(climb))} ${unit()} ${climb > 0 ? 'uphill' : 'downhill'}` : '',
+    caddie.windText(at.direction, weather), weather ? `${weather.temp}°C` : ''] : [];
+  const risk = pick?.risk && `${pick.risk.club} would finish near the ${pick.risk.hazard.kind} at ${dist(pick.risk.hazard.near)}.`;
+  const why = parts.filter(Boolean).join(', ') + (pick ? '.' : '') + (pick?.left ? ` Leaves about ${dist(pick.left)} ${unit()}.` : '') + (risk ? ` ${risk}` : '');
   return `<p class="club">${esc(title)}</p>${why ? `<p>${esc(why)}</p>` : ''}
-    ${weather ? `<p class="quiet">${weather.temp}°C, ${esc(caddie.sky(weather.code).toLowerCase())}</p>` : ''}
+    ${ahead ? `<p>${esc(ahead)}</p>` : ''}
     ${db.settings.ownBag ? '' : '<p><a href="#/clubs">Set your own club distances</a></p>'}`;
 }
 
-const lineFor = (r, h) => db.courses[r.courseId]?.holes[h.k]?.line || null;
-
-function gpsText(line) {
-  if (!line) return '';
-  if (!gps) return watch == null ? '' : 'Getting your distance…';
-  const m = core.metres(gps.at, line.at(-1));
-  if (m > 1500) return '';
-  return `${dist(m * core.YARD)} ${unit()} to the green${gps.accuracy > 25 ? ' (weak signal)' : ''}`;
+// Front, middle and back of the green, or one distance where no green is mapped.
+function gpsHtml(r, h) {
+  const hole = holeOf(r, h), at = standing(h, hole);
+  const waiting = watch != null && !gps ? 'Finding you…' : '';
+  if (!hole.line || !at.yards) return `<p class="from">${hole.line ? waiting : ''}</p>`;
+  if (!hole.green) {
+    return at.onHole ? `<p class="one">${dist(at.yards)} ${unit()} to the green</p>` : `<p class="from">${waiting}</p>`;
+  }
+  const d = ground.greenDepth(hole.green, at.onHole ? gps.at : hole.line.at(-2));
+  // From the tee, hang the green's depth on the hole's own distance.
+  const shift = at.onHole ? 0 : at.yards / Y - d.middle;
+  const cell = (label, m) => `<div><dt>${label}</dt><dd>${dist((m + shift) * Y)}</dd></div>`;
+  return `<dl class="${at.onHole ? 'live' : ''}">${cell('Front', d.front)}${cell('Middle', d.middle)}${cell('Back', d.back)}</dl>
+    <p class="from">${at.onHole ? `Green, from you${gps.accuracy > 25 ? ' (weak signal)' : ''}` : `Green, from the tee${waiting ? `. ${waiting}` : ''}`}</p>`;
 }
+
+// ---------- Measuring shots ----------
+
+const MAX_ERROR = 20; // metres of GPS uncertainty that still gives a useful distance
+const soFar = r => gps ? Math.round(core.metres(r.open.at, gps.at) * Y) : null;
+
+function trackHtml(r, i) {
+  const h = r.holes[i];
+  if (r.open?.hole === i) {
+    return `<p><strong>${esc(r.open.club)}</strong> <span id="sofar">${soFarText(r)}</span></p>
+      <button class="mini go" data-act="measure">At my ball</button><button class="mini" data-act="unhit">Cancel</button>`;
+  }
+  const pick = r.advice === false ? null : advice(r, h).pick?.clubs[0];
+  const clubs = caddie.CLUBS.map(([n]) => n).filter(n => db.settings.bag[n]);
+  const last = (r.shots || []).findLast(s => s.hole === i);
+  return `<select id="club" aria-label="Club you are hitting"><option value="">Pick club</option>${clubs.map(n =>
+    `<option ${n === pick ? 'selected' : ''}>${n}</option>`).join('')}</select>
+    <button class="mini go" data-act="hit">Hit from here</button>
+    ${last ? `<p class="last">Last: ${esc(last.club.toLowerCase())}, ${dist(last.yds)} ${unit()} <button data-act="unshot">Remove</button></p>` : ''}`;
+}
+
+const soFarText = r => {
+  const d = soFar(r);
+  return d == null ? 'Walk to your ball' : `${dist(d)} ${unit()} so far`;
+};
+
+const current = () => {
+  const [, id, number] = route(), r = findRound(id);
+  return { r, i: Math.min(Math.max(1, +number || 1), r.holes.length) - 1 };
+};
+const redrawTrack = (r, i) => { app.querySelector('.track').innerHTML = trackHtml(r, i); };
+
+function goodFix() {
+  if (gps && gps.accuracy <= MAX_ERROR) return true;
+  toast(gps ? `GPS is only accurate to ${Math.round(gps.accuracy)} m. Wait a few seconds, then try again.`
+    : watch == null ? 'Allow location for this site to measure shots.' : 'Still finding you. Try again in a few seconds.');
+  startGps();
+  return false;
+}
+
+const shotActions = {
+  hit: () => {
+    const { r, i } = current(), club = document.getElementById('club').value;
+    if (!club) return toast('Pick the club first');
+    if (!goodFix()) return;
+    r.open = { hole: i, club, at: gps.at };
+    store('rounds');
+    redrawTrack(r, i);
+  },
+  measure: () => {
+    const { r, i } = current();
+    if (!goodFix()) return;
+    const yds = soFar(r), hole = holeOf(r, r.holes[i]);
+    if (yds < 10) return toast('You have not moved far enough yet. Tap this when you reach your ball.');
+    if (yds > 400) return toast('That is over 400 yards, so it was not saved. Tap Cancel and start again.');
+    // Store what the shot was worth on a calm, level, mild day, so rounds compare fairly.
+    const start = hole.line ? Math.max(0, ground.project(hole.line, r.open.at).along) : 0;
+    const climb = hole.line ? ground.riseFrom(hole, start)(yds / Y) * Y : 0;
+    const calm = Math.round(caddie.playsLike(yds, caddie.bearing(r.open.at, gps.at), weatherNow(r)) + (Math.abs(climb) < 3 ? 0 : climb));
+    (r.shots ||= []).push({ hole: i, club: r.open.club, yds, calm });
+    toast(`${r.open.club}: ${dist(yds)} ${unit()}`);
+    delete r.open;
+    storeRound(r);
+    redrawTrack(r, i);
+  },
+  unhit: () => { const { r, i } = current(); delete r.open; store('rounds'); redrawTrack(r, i); },
+  unshot: () => {
+    const { r, i } = current();
+    r.shots.splice(r.shots.findLastIndex(s => s.hole === i), 1);
+    storeRound(r);
+    redrawTrack(r, i);
+  }
+};
 
 function roundScreen(id, number) {
   const r = findRound(id);
   if (!r) return go('#/');
   const i = Math.min(Math.max(1, +number || 1), r.holes.length) - 1;
-  const h = r.holes[i], line = lineFor(r, h), last = i === r.holes.length - 1;
+  const h = r.holes[i], last = i === r.holes.length - 1;
   const stableford = core.hasStrokeIndex(r.holes);
   const you = r.players[0];
   app.innerHTML = `
@@ -361,10 +493,11 @@ function roundScreen(id, number) {
       ${h.name ? `<p class="name">${esc(h.name.replace(/^\d+\s+/, ''))}</p>` : ''}
       <p class="dist">${dist(h.yds) ?? '–'} <small>${unit()}</small></p>
       <p class="par">Par ${h.par}${h.si ? `, index ${h.si}` : ''}</p>
-      <p class="gps">${gpsText(line)}</p></div>
-    <div id="map">${holeMap(line, gps?.at)}</div>
+      <div class="gps">${gpsHtml(r, h)}</div></div>
+    <div id="map">${holeMap(holeOf(r, h), gps?.at)}</div>
   </section>
-  <section class="advice" aria-label="Club suggestion">${adviceHtml(r, h, line)}</section>
+  <section class="advice" aria-label="Club suggestion">${adviceHtml(r, h)}</section>
+  ${r.finished ? '' : `<section class="track" aria-label="Measure a shot">${trackHtml(r, i)}</section>`}
   <section class="scores">
     ${r.players.map((p, k) => {
       const t = core.totals(r, p), shots = core.shotsOn(p.handicap, h.si);
@@ -379,8 +512,9 @@ function roundScreen(id, number) {
     ${last ? `<button class="main" data-act="finish" data-id="${r.id}">${r.finished ? 'Save round' : 'Finish round'}</button>`
       : `<a class="main" href="#/round/${r.id}/${i + 2}">Hole ${r.holes[i + 1].n}</a>`}
   </div>`;
-  startGps();
+  if (!r.finished) startGps();
   keepWeather(r);
+  fillIn(db.courses[r.courseId]);
 }
 
 const stepper = (label, info, value, what, k, cls) => `
@@ -397,7 +531,7 @@ function step({ what, k, by }) {
   // The first tap lands on par (or one under), so most holes take one or two taps.
   if (!now) list[i] = what === 'putts' ? (by > 0 ? 1 : null) : r.holes[i].par + (by > 0 ? 0 : -1);
   else list[i] = Math.min(19, now + +by) || null;
-  store('rounds');
+  storeRound(r);
   roundScreen(id, number);
   app.querySelector(`[data-what="${what}"][data-k="${k}"][data-by="${by}"]`)?.focus({ preventScroll: true });
 }
@@ -407,7 +541,7 @@ function startGps() {
   watch = navigator.geolocation.watchPosition(p => {
     gps = { at: [p.coords.latitude, p.coords.longitude], accuracy: p.coords.accuracy };
     refreshGps();
-  }, () => { stopGps(); refreshGps(); }, { enableHighAccuracy: true, maximumAge: 5000 });
+  }, e => { if (e.code === 1) stopGps(); refreshGps(); }, { enableHighAccuracy: true, maximumAge: 5000 });
   refreshGps();
 }
 function stopGps() {
@@ -419,10 +553,12 @@ function refreshGps() {
   const [name, id, number] = route();
   const r = name === 'round' && findRound(id);
   if (!r || !app.querySelector('.gps')) return;
-  const h = r.holes[Math.min(Math.max(1, +number || 1), r.holes.length) - 1], line = lineFor(r, h);
-  app.querySelector('.advice').innerHTML = adviceHtml(r, h, line);
-  app.querySelector('.gps').textContent = gpsText(line);
-  document.getElementById('map').innerHTML = holeMap(line, gps?.at);
+  const h = r.holes[Math.min(Math.max(1, +number || 1), r.holes.length) - 1];
+  app.querySelector('.advice').innerHTML = adviceHtml(r, h);
+  app.querySelector('.gps').innerHTML = gpsHtml(r, h);
+  document.getElementById('map').innerHTML = holeMap(holeOf(r, h), gps?.at);
+  const far = document.getElementById('sofar');
+  if (far && r.open) far.textContent = soFarText(r);
 }
 
 // ---------- Scorecard ----------
@@ -462,6 +598,10 @@ function cardScreen(id) {
     <div class="scroll"><table><thead><tr><th>Hole</th><th>Par</th><th>${metric() ? 'Metres' : 'Yards'}</th>${r.players.map(p => `<th>${esc(p.name.split(' ')[0].slice(0, 9))}</th>`).join('')}</tr></thead>
     <tbody>${n === 18 ? rows(0, 9) + sum('Out', 0, 9) + rows(9, 18) + sum('In', 9, 18) : rows(0, n)}${sum('Total', 0, n)}</tbody></table></div>
     <p class="quiet">Circles are under par, squares are over.${putts ? ` Putts: ${putts}.` : ''}</p>
+    ${r.shots?.length ? `<section><h2>Measured shots</h2><ul class="shots">${r.holes.map((h, i) => {
+      const list = r.shots.filter(s => s.hole === i);
+      return list.length ? `<li>Hole ${h.n}: ${esc(list.map(s => `${s.club.toLowerCase()} ${dist(s.yds)}`).join(', '))} ${unit()}</li>` : '';
+    }).join('')}</ul></section>` : ''}
     <div class="links">${r.finished ? '' : `<button class="plain" data-act="finish" data-id="${r.id}">Finish round</button>`}
     <button class="plain danger" data-act="delete" data-id="${r.id}">Delete round</button></div>
   </div>`;
@@ -489,7 +629,7 @@ function historyScreen() {
       return `<li><a href="#/card/${r.id}"><span><strong>${esc(r.courseName)}</strong><span class="quiet">${niceDate(r.date)}${t.played < 18 ? `, ${t.played} holes` : ''}${w ? `<br>${w.temp}°C, ${esc(caddie.sky(w.code).toLowerCase())}, wind ${w.wind} mph` : ''}</span></span>
       <span class="num">${t.strokes || '–'}<small>${t.played ? core.signed(t.toPar) : ''}</small></span></a></li>`;
     }).join('')}</ul>` : '<p class="quiet">Finish a round and it is kept here, with your best and average scores.</p>'}
-    <div class="links"><a class="plain" href="#/settings">Back up or restore rounds</a></div>
+    <div class="links"><a class="plain" href="#/backup">Back up or restore rounds</a></div>
   </div>`;
 }
 
@@ -508,8 +648,39 @@ function settingsScreen() {
     </form>
     <section><h2>Your clubs</h2><p class="quiet">Suggestions on each hole use how far you hit each club.</p>
       <div class="links"><a class="plain" href="#/clubs">${s.ownBag ? 'Edit your clubs' : 'Set your clubs'}</a></div></section>
-    <section><h2>Your rounds</h2>
-      <p class="quiet">Rounds are saved on this phone only. Clearing your browser data deletes them, so export a backup now and then. ${s.lastBackup ? `Last export: ${niceDate(s.lastBackup)}.` : 'You have not exported one yet.'}</p>
+    <section><h2>Backup</h2><p class="quiet">${esc(syncStatus())}</p>
+      <div class="links"><a class="plain" href="#/backup">Backup and restore</a></div></section>
+  </div>`;
+}
+
+function syncStatus() {
+  const { sync } = db;
+  if (!sync) return 'Your rounds are only on this phone. Set up automatic backup to keep a private copy.';
+  if (sync.error) return `Not backing up. ${sync.error}`;
+  return sync.last ? `Last backed up ${new Date(sync.last).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}.`
+    : 'Waiting to back up when you have signal.';
+}
+
+function backupScreen() {
+  const { sync } = db;
+  const owner = location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] : '';
+  const repo = sync?.repo || (owner ? `${owner}/golf-scorecard-data` : '');
+  const key = 'https://github.com/settings/personal-access-tokens/new?name=Golf+Scorecard&description=Backs+up+golf+rounds&expires_in=366&contents=write';
+  app.innerHTML = `
+  <header class="top"><nav><a href="#/settings">Settings</a></nav><h1>Backup</h1><p class="quiet">${esc(syncStatus())}</p></header>
+  <div class="body">
+    ${sync ? `<section><h2>Automatic backup</h2><p class="quiet">Finished rounds, your clubs and courses you corrected are copied to ${esc(sync.repo)} each time they change.</p>
+      <div class="links"><button class="plain" data-act="syncnow">Back up now</button><button class="plain danger" data-act="unsync">Stop backing up</button></div></section>` : ''}
+    ${!sync || sync.error ? `<form class="fields" data-form="backup"><h2>${sync ? 'Connect again' : 'Automatic backup'}</h2>
+      <p class="quiet">Keeps a copy in a private GitHub repository after every round. Connect a new phone the same way and your rounds come back.</p>
+      <ol class="quiet"><li><a href="${key}" target="_blank" rel="noopener">Create an access key on GitHub</a>. The name and permission are filled in.</li>
+      <li>Under Repository access, choose Only select repositories, then pick your backup repository.</li>
+      <li>Generate the key, copy it, and paste it here.</li></ol>
+      <label>Private repository<input name="repo" value="${esc(repo)}" placeholder="owner/name" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
+      <label>Access key<input name="token" type="password" autocomplete="off" required></label>
+      <button class="main">Connect backup</button>
+      <p class="quiet">The key is stored on this phone only. Keys last up to a year; the app tells you when it needs a new one.</p></form>` : ''}
+    <section><h2>Backup file</h2>
       <div class="links"><button class="plain" data-act="backup">Export backup</button>
       <button class="plain" data-act="csv">Export for a spreadsheet</button>
       <button class="plain" data-act="pick">Restore a backup</button></div>
@@ -518,6 +689,7 @@ function settingsScreen() {
 }
 
 function clubsScreen() {
+  const known = caddie.learned(db.rounds);
   const { bag, ownBag } = db.settings;
   app.innerHTML = `
   <header class="top"><nav><button type="button" data-act="back">Back</button></nav><h1>Your clubs</h1>
@@ -527,7 +699,10 @@ function clubsScreen() {
       <div class="search"><input id="seven" type="number" inputmode="numeric" min="50" max="230" aria-label="7 iron distance in ${metric() ? 'metres' : 'yards'}" placeholder="7 iron, ${metric() ? 'metres' : 'yards'}">
       <button type="button" data-act="scale">Fill in</button></div></section>
     <section><h2>Distances in ${metric() ? 'metres' : 'yards'}</h2><p class="quiet">Use a normal shot on a calm, mild day. Leave a club blank if you do not carry it.</p>
-    <div class="bag">${caddie.CLUBS.map(([name], i) => `<label>${name}<input name="c${i}" type="number" inputmode="numeric" min="20" max="400" value="${dist(bag[name]) ?? ''}"></label>`).join('')}</div></section>
+    <div class="bag">${caddie.CLUBS.map(([name], i) => `<label>${name}<input name="c${i}" type="number" inputmode="numeric" min="20" max="400" value="${dist(bag[name]) ?? ''}">${known[name] ? `<small>Measured ${dist(known[name].yds)} (${known[name].count} shot${known[name].count > 1 ? 's' : ''})</small>` : ''}</label>`).join('')}</div></section>
+    <section><label>Measured distances<select name="learn"><option value="on">Use mine after ${caddie.ENOUGH} shots with a club</option>
+      <option value="off" ${db.settings.learn === false ? 'selected' : ''}>Always use the figures above</option></select></label>
+      <p class="quiet" style="margin-top:8px">On each hole, tap Hit from here, then At my ball. Measure full shots only. Distances are adjusted to a calm, level, mild day.</p></section>
     <button class="main">Save clubs</button>
   </form>`;
 }
@@ -542,18 +717,22 @@ function download(name, text, type) {
 
 async function restore(file) {
   try {
-    const data = JSON.parse(await file.text());
-    if (data.app !== 'golf-scorecard' || !Array.isArray(data.rounds)) throw 0;
-    const fresh = data.rounds.map(core.cleanRound).filter(r => r?.id && !findRound(r.id));
-    db.rounds.push(...fresh);
-    store('rounds');
-    toast(fresh.length ? `Restored ${fresh.length} round${fresh.length > 1 ? 's' : ''}` : 'Every round in that file is already here');
+    const added = absorb(JSON.parse(await file.text()), { bringBack: true });
+    queueSync();
+    toast(added ? `Restored ${added} round${added > 1 ? 's' : ''}` : 'Every round in that file is already here');
   } catch { toast('That file is not a Golf Scorecard backup. Pick the .json file you exported.'); }
 }
 
 // ---------- Events ----------
 
 const actions = {
+  ...shotActions,
+  syncnow: () => syncNow().then(() => toast('Backed up'), e => toast(e.message)),
+  unsync: () => {
+    if (!confirm('Stop backing up from this phone? The copy on GitHub stays.')) return;
+    disconnect();
+    backupScreen();
+  },
   near: () => lookUp(whereAmI),
   club: d => openClub(session.results[d.i]),
   option: d => keepCourse(session.options[d.i]),
@@ -574,7 +753,8 @@ const actions = {
     // The hourly forecast has done its job; keep only tee off.
     const tee = r.teeTime && caddie.atHour(r.weather, caddie.teeHour(r.teeTime));
     if (tee) r.weather = [tee];
-    store('rounds');
+    delete r.open;
+    storeRound(r);
     toast('Round saved');
     go(`#/card/${r.id}`);
     if (location.hash === `#/card/${r.id}`) render();
@@ -582,7 +762,9 @@ const actions = {
   delete: d => {
     if (!confirm('Delete this round? This cannot be undone.')) return;
     db.rounds = db.rounds.filter(r => r.id !== d.id);
-    store('rounds');
+    db.deleted.push(d.id);
+    ['rounds', 'deleted'].forEach(store);
+    queueSync();
     go('#/history');
   },
   drop: d => {
@@ -592,10 +774,10 @@ const actions = {
     go('#/');
   },
   backup: () => {
-    download(`golf-rounds-${today()}.json`, JSON.stringify({ app: 'golf-scorecard', version: 1, rounds: db.rounds }), 'application/json');
+    download(`golf-rounds-${today()}.json`, JSON.stringify(snapshot()), 'application/json');
     db.settings.lastBackup = today();
     store('settings');
-    settingsScreen();
+    backupScreen();
   },
   csv: () => download(`golf-rounds-${today()}.csv`, '\ufeff' + core.toCsv(db.rounds), 'text/csv'),
   back: () => history.length > 1 ? history.back() : go('#/settings'),
@@ -627,8 +809,10 @@ const forms = {
     if (forecast?.key === `${c.id} ${r.date}`) Object.assign(r, { weather: forecast.hours, weatherAt: forecast.fetched });
     db.rounds.push(r);
     c.lastTee = tee;
-    Object.assign(db.settings, { name: players[0].name, handicap: players[0].handicap });
-    ['rounds', 'courses', 'settings'].forEach(store);
+    ['rounds', 'courses'].forEach(store);
+    if (players[0].name !== db.settings.name || players[0].handicap !== db.settings.handicap) {
+      storeSettings({ name: players[0].name, handicap: players[0].handicap });
+    }
     navigator.storage?.persist?.();
     go(`#/round/${r.id}/1`);
   },
@@ -644,7 +828,9 @@ const forms = {
       // Leave untouched distances alone so switching units never drifts them.
       if (typed !== dist(tee.yds[i])) tee.yds[i] = typed && Math.round(metric() ? typed * core.YARD : typed);
     });
+    c.updated = Date.now();
     store('courses');
+    queueSync();
     toast('Course saved');
     go(`#/course/${enc(c.id)}`);
   },
@@ -657,14 +843,24 @@ const forms = {
       bag[name] = typed === dist(old) ? old : Math.round(metric() ? typed * core.YARD : typed);
     });
     if (!Object.keys(bag).length) return toast('Enter a distance for at least one club');
-    Object.assign(db.settings, { bag, ownBag: true });
-    store('settings');
+    storeSettings({ bag, ownBag: true, learn: f.get('learn') === 'on' });
     toast('Clubs saved');
     actions.back();
   },
+  backup: async (f, el) => {
+    const button = el.querySelector('button');
+    const repo = f.get('repo').trim().replace(/^https:\/\/github\.com\//, '').replace(/(\.git)?\/?$/, '');
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return toast('Enter the repository as owner/name');
+    button.disabled = true;
+    try {
+      const added = await connect(repo, f.get('token').trim());
+      toast(added ? `Connected. ${added} round${added > 1 ? 's' : ''} restored.` : 'Connected. Your rounds are backed up.');
+    } catch (e) { toast(e.message); }
+    button.disabled = false;
+    if (db.sync && route()[0] === 'backup') backupScreen();
+  },
   settings: f => {
-    Object.assign(db.settings, { name: f.get('name').trim() || 'Me', handicap: handicapOf(f.get('handicap')), unit: f.get('unit') });
-    store('settings');
+    storeSettings({ name: f.get('name').trim() || 'Me', handicap: handicapOf(f.get('handicap')), unit: f.get('unit') });
     toast('Settings saved');
     settingsScreen();
   }
@@ -698,7 +894,7 @@ const route = () => location.hash.replace(/^#\/?/, '').split('/').map(decodeURIC
 function render() {
   const [name, a, b] = route();
   if (name !== 'round') stopGps();
-  ({ course: courseScreen, edit: editCourse, round: roundScreen, card: cardScreen, history: historyScreen, settings: settingsScreen, clubs: clubsScreen }[name] || home)(a, b);
+  ({ course: courseScreen, edit: editCourse, round: roundScreen, card: cardScreen, history: historyScreen, settings: settingsScreen, clubs: clubsScreen, backup: backupScreen }[name] || home)(a, b);
   scrollTo(0, 0);
 }
 
@@ -716,6 +912,16 @@ icon.onload = () => {
   document.head.append(Object.assign(document.createElement('link'), { rel: 'apple-touch-icon', href: canvas.toDataURL() }));
 };
 icon.src = 'icon.svg';
+
+// A backup can bring in rounds from another phone, so refresh screens that list them.
+addEventListener('synced', () => {
+  const [name] = route();
+  if (name === 'history') historyScreen();
+  if (name === 'settings' && !app.contains(document.activeElement?.closest('form'))) settingsScreen();
+  if (name === 'backup' && db.sync && !db.sync.error) backupScreen();
+});
+addEventListener('online', queueSync);
+queueSync();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 render();
