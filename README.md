@@ -11,6 +11,8 @@ A golf scoring web app for your phone. It finds the course you are at, loads eac
 - Suggests a club for each shot from your own distances, the wind, temperature, slope and hazards
 - Measures your shots by GPS and learns how far you hit each club
 - Scores up to four players, with putts for you and Stableford points from handicaps
+- Names each score, such as birdie or bogey, and counts them on the scorecard
+- Reminds you to start a golf workout on your Apple Watch when you start a round
 - Keeps past rounds, with best and average scores for each course
 - Backs up to a private GitHub repository after each round
 - Exports a backup file, or a CSV for a spreadsheet
@@ -58,6 +60,10 @@ Rule 4.3a of golf allows distances and weather forecasts during a round, but not
 ## Measuring shots
 
 On a hole, pick the club, tap **Hit from here**, then **At my ball** when you get there. It needs a GPS fix within 20 m. Each distance is converted to a calm, level, mild day. After five shots with a club in finished rounds, suggestions use your typical distance, ignoring mishits. Measure full shots only.
+
+## Apple Watch reminder
+
+On the day you play, the hole screen reminds you to start a golf workout until you tap **Done**. It is only a reminder: the app does not connect to the Watch and cannot tell whether a workout is running. Turn it off under Settings.
 
 ## Automatic backup
 

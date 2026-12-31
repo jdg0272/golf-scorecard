@@ -503,11 +503,13 @@ function roundScreen(id, number) {
       const t = core.totals(r, p), shots = core.shotsOn(p.handicap, h.si);
       const info = [t.played ? core.signed(t.toPar) : '', p.handicap && stableford && t.played ? `${t.points} pts` : '',
         shots ? `${shots} shot${shots > 1 ? 's' : ''} here` : ''].filter(Boolean).join(', ');
-      return stepper(p.name, info, p.scores[i], 'score', k, 'score');
+      return stepper(p.name, info, p.scores[i], 'score', k, 'score', core.scoreName(p.scores[i], h.par));
     }).join('')}
     ${stepper('Putts', r.players.length > 1 ? you.name : '', you.putts[i], 'putts', 0, 'putts')}
   </section>
   <div class="turn">
+    ${core.needsWatch(r, db.settings, today()) ? `<div class="remind" role="note"><p><strong>Start your Watch workout</strong>
+      On your Apple Watch, open Workout and choose Golf.</p><button class="mini go" data-act="watchdone" data-id="${r.id}">Done</button></div>` : ''}
     ${i ? `<a class="prev" href="#/round/${r.id}/${i}">Hole ${r.holes[i - 1].n}</a>` : '<span></span>'}
     ${last ? `<button class="main" data-act="finish" data-id="${r.id}">${r.finished ? 'Save round' : 'Finish round'}</button>`
       : `<a class="main" href="#/round/${r.id}/${i + 2}">Hole ${r.holes[i + 1].n}</a>`}
@@ -517,8 +519,8 @@ function roundScreen(id, number) {
   fillIn(db.courses[r.courseId]);
 }
 
-const stepper = (label, info, value, what, k, cls) => `
-  <div class="row ${cls}"><strong>${esc(label)}${info ? `<small>${esc(info)}</small>` : ''}</strong>
+const stepper = (label, info, value, what, k, cls, term = '') => `
+  <div class="row ${cls}"><strong>${esc(label)}${term ? `<span class="term">${term}</span>` : ''}${info ? `<small>${esc(info)}</small>` : ''}</strong>
   <button class="step" data-act="step" data-what="${what}" data-k="${k}" data-by="-1" aria-label="${esc(label)}, one fewer">−</button>
   <span class="value ${value ? '' : 'empty'}" aria-live="polite">${value || '–'}</span>
   <button class="step" data-act="step" data-what="${what}" data-k="${k}" data-by="1" aria-label="${esc(label)}, one more">+</button></div>`;
@@ -575,13 +577,15 @@ function cardScreen(id) {
   if (!r) return go('#/');
   const stableford = core.hasStrokeIndex(r.holes) && r.players.some(p => p.handicap);
   const n = r.holes.length;
+  // One player leaves room for the name of each score beside it.
+  const solo = r.players.length === 1;
   const sum = (label, from, to) => {
     const yds = r.holes.slice(from, to).map(h => h.yds);
     return `<tr class="sum"><td>${label}</td><td>${sumPar(r.holes.slice(from, to))}</td><td>${yds.every(Boolean) ? dist(yds.reduce((a, b) => a + b, 0)) : ''}</td>
-    ${r.players.map(p => `<td>${core.totals(r, p, from, to).strokes || '–'}</td>`).join('')}</tr>`;
+    ${r.players.map(p => `<td>${core.totals(r, p, from, to).strokes || '–'}</td>`).join('')}${solo ? '<td></td>' : ''}</tr>`;
   };
   const rows = (from, to) => r.holes.slice(from, to).map((h, j) => `<tr><td><a href="#/round/${r.id}/${from + j + 1}">${h.n}</a></td><td>${h.par}</td><td>${dist(h.yds) ?? ''}</td>
-    ${r.players.map(p => `<td>${mark(p.scores[from + j], h.par)}</td>`).join('')}</tr>`).join('');
+    ${r.players.map(p => `<td>${mark(p.scores[from + j], h.par)}</td>`).join('')}${solo ? `<td class="term">${core.scoreName(r.players[0].scores[from + j], h.par)}</td>` : ''}</tr>`).join('');
   const putts = core.totals(r, r.players[0]).putts;
   const teeWeather = r.teeTime && caddie.atHour(r.weather, caddie.teeHour(r.teeTime));
   app.innerHTML = `
@@ -592,12 +596,13 @@ function cardScreen(id) {
     <ul class="list">${r.players.map(p => {
       const t = core.totals(r, p);
       return `<li><a href="#/card/${r.id}"><span><strong>${esc(p.name)}</strong><span class="quiet">${
-        [p.handicap ? `Handicap ${p.handicap}` : '', stableford && p.handicap ? `${t.points} points` : '', t.played < n ? `${t.played} of ${n} holes` : ''].filter(Boolean).join(', ')}</span></span>
+        [p.handicap ? `Handicap ${p.handicap}` : '', stableford && p.handicap ? `${t.points} points` : '', t.played < n ? `${t.played} of ${n} holes` : ''].filter(Boolean).join(', ')}</span>
+        <span class="quiet tally">${core.tally(r, p)}</span></span>
         <span class="num">${t.strokes || '–'}<small>${t.played ? core.signed(t.toPar) : ''}</small></span></a></li>`;
     }).join('')}</ul>
-    <div class="scroll"><table><thead><tr><th>Hole</th><th>Par</th><th>${metric() ? 'Metres' : 'Yards'}</th>${r.players.map(p => `<th>${esc(p.name.split(' ')[0].slice(0, 9))}</th>`).join('')}</tr></thead>
+    <div class="scroll"><table><thead><tr><th>Hole</th><th>Par</th><th>${metric() ? 'Metres' : 'Yards'}</th>${r.players.map(p => `<th>${esc(p.name.split(' ')[0].slice(0, 9))}</th>`).join('')}${solo ? '<th class="term">Result</th>' : ''}</tr></thead>
     <tbody>${n === 18 ? rows(0, 9) + sum('Out', 0, 9) + rows(9, 18) + sum('In', 9, 18) : rows(0, n)}${sum('Total', 0, n)}</tbody></table></div>
-    <p class="quiet">Circles are under par, squares are over.${putts ? ` Putts: ${putts}.` : ''}</p>
+    <p class="quiet">Circle: birdie. Double circle: eagle or better. Square: bogey. Double square: double bogey or worse.${putts ? ` Putts: ${putts}.` : ''}</p>
     ${r.shots?.length ? `<section><h2>Measured shots</h2><ul class="shots">${r.holes.map((h, i) => {
       const list = r.shots.filter(s => s.hole === i);
       return list.length ? `<li>Hole ${h.n}: ${esc(list.map(s => `${s.club.toLowerCase()} ${dist(s.yds)}`).join(', '))} ${unit()}</li>` : '';
@@ -644,6 +649,8 @@ function settingsScreen() {
       <label>Your name<input name="name" value="${esc(s.name)}" maxlength="40" required></label>
       <label>Handicap (18 holes)<input name="handicap" type="number" inputmode="numeric" min="0" max="54" value="${s.handicap || ''}"></label>
       <label>Distances in<select name="unit"><option value="yd">Yards</option><option value="m" ${metric() ? 'selected' : ''}>Metres</option></select></label>
+      <label>Apple Watch reminder<select name="watch"><option value="on">Remind me when I start a round</option>
+        <option value="off" ${s.watch === false ? 'selected' : ''}>Off</option></select></label>
       <button class="main">Save settings</button>
     </form>
     <section><h2>Your clubs</h2><p class="quiet">Suggestions on each hole use how far you hit each club.</p>
@@ -744,6 +751,11 @@ const actions = {
     go(`#/edit/${c.id}`);
   },
   step,
+  watchdone: d => {
+    findRound(d.id).watchDone = true;
+    store('rounds');
+    app.querySelector('.remind').remove();
+  },
   finish: d => {
     const r = findRound(d.id), t = core.totals(r, r.players[0]);
     if (!t.played) return toast('Enter at least one score first');
@@ -754,6 +766,7 @@ const actions = {
     const tee = r.teeTime && caddie.atHour(r.weather, caddie.teeHour(r.teeTime));
     if (tee) r.weather = [tee];
     delete r.open;
+    delete r.watchDone;
     storeRound(r);
     toast('Round saved');
     go(`#/card/${r.id}`);
@@ -860,7 +873,7 @@ const forms = {
     if (db.sync && route()[0] === 'backup') backupScreen();
   },
   settings: f => {
-    storeSettings({ name: f.get('name').trim() || 'Me', handicap: handicapOf(f.get('handicap')), unit: f.get('unit') });
+    storeSettings({ name: f.get('name').trim() || 'Me', handicap: handicapOf(f.get('handicap')), unit: f.get('unit'), watch: f.get('watch') === 'on' });
     toast('Settings saved');
     settingsScreen();
   }

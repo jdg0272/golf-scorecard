@@ -74,3 +74,30 @@ test('restores only well-formed rounds and guards spreadsheet formulas', () => {
   assert.equal(r.players[0].scores[0], null);
   assert.match(core.toCsv([r]), /'=1\+1/);
 });
+
+test('names scores relative to par', () => {
+  const names = [2, 3, 4, 5, 6, 7, 8, 9, 10].map(s => core.scoreName(s, 5));
+  assert.deepEqual(names, ['Albatross', 'Eagle', 'Birdie', 'Par', 'Bogey', 'Double bogey', 'Triple bogey', 'Quadruple bogey', '5 over par']);
+  assert.equal(core.scoreName(1, 3), 'Hole in one');
+  assert.equal(core.scoreName(2, 6), 'Condor');
+  assert.equal(core.scoreName(2, 7), '5 under par');
+  assert.equal(core.scoreName(null, 4), '');
+});
+
+test('counts each kind of score and skips unplayed holes', () => {
+  const holes = [3, 4, 4, 5, 4, 4, 4, 5].map(par => ({ par }));
+  const count = scores => core.tally({ holes }, { scores });
+  assert.equal(count([1, 3, 3, 3, 4, 5, 7, null]), '1 hole in one, 1 eagle, 2 birdies, 1 par, 1 bogey, 1 triple bogey or worse');
+  assert.equal(count([null, null, null, null, null, null, 6, 2]), '1 albatross or better, 1 double bogey');
+  assert.equal(count(holes.map(() => null)), '');
+});
+
+test('reminds about the Watch on the day of play until done', () => {
+  const r = { date: '2026-05-02', finished: false }, on = { watch: true };
+  assert.equal(core.needsWatch(r, on, '2026-05-02'), true);
+  assert.equal(core.needsWatch(r, {}, '2026-05-02'), true);
+  assert.equal(core.needsWatch(r, on, '2026-05-01'), false);
+  assert.equal(core.needsWatch(r, { watch: false }, '2026-05-02'), false);
+  assert.equal(core.needsWatch({ ...r, watchDone: true }, on, '2026-05-02'), false);
+  assert.equal(core.needsWatch({ ...r, finished: true }, on, '2026-05-02'), false);
+});
