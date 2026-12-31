@@ -508,8 +508,8 @@ function roundScreen(id, number) {
     ${stepper('Putts', r.players.length > 1 ? you.name : '', you.putts[i], 'putts', 0, 'putts')}
   </section>
   <div class="turn">
-    ${core.needsWatch(r, db.settings, today()) ? `<div class="remind" role="note"><p><strong>Start your Watch workout</strong>
-      On your Apple Watch, open Workout and choose Golf.</p><button class="mini go" data-act="watchdone" data-id="${r.id}">Done</button></div>` : ''}
+    ${core.needsWatch(r, db.settings, today()) ? `<div class="remind" role="note"><p><strong>Start your Apple Watch</strong>
+      Open Workout, choose Golf.</p><button class="mini" data-act="watchdone" data-id="${r.id}">Done</button></div>` : ''}
     ${i ? `<a class="prev" href="#/round/${r.id}/${i}">Hole ${r.holes[i - 1].n}</a>` : '<span></span>'}
     ${last ? `<button class="main" data-act="finish" data-id="${r.id}">${r.finished ? 'Save round' : 'Finish round'}</button>`
       : `<a class="main" href="#/round/${r.id}/${i + 2}">Hole ${r.holes[i + 1].n}</a>`}

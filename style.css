@@ -83,7 +83,7 @@ label { display: grid; gap: 5px; font-size: 15px; font-weight: 600; }
 .remind { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; background: var(--green); color: #fff; border-radius: 6px; padding: 10px 12px; font-size: 16px; line-height: 1.35; }
 .remind p { flex: 1; }
 .remind strong { display: block; font-size: 18px; }
-.remind .mini { min-height: 54px; min-width: 84px; background: #fff; border-color: #fff; color: var(--green); }
+.remind .mini:not(.go) { min-height: 54px; min-width: 84px; background: #fff; border-color: #fff; color: var(--green); }
 .turn .prev { min-height: 54px; border: 1px solid #7E938A; border-radius: 6px; font-weight: 600; text-align: center; text-decoration: none; color: inherit; display: grid; place-items: center; }
 
 .advice { background: var(--rough); color: #fff; padding: 12px 20px 14px; font-size: 15px; line-height: 1.4; }
