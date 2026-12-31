@@ -71,6 +71,7 @@ label { display: grid; gap: 5px; font-size: 15px; font-weight: 600; }
 .row { display: grid; grid-template-columns: 1fr 56px 64px 56px; align-items: center; min-height: 72px; border-bottom: 1px solid var(--rule); }
 .row strong { font-size: 18px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .row strong small { display: block; font-size: 14px; color: var(--quiet); font-weight: 500; }
+.row .term { display: block; font-size: 17px; font-weight: 700; color: var(--green); }
 .step { width: 56px; height: 56px; border-radius: 50%; background: var(--wash); color: var(--green); font-size: 30px; line-height: 1; font-weight: 500; }
 .step:active { background: var(--fairway); color: #fff; }
 .value { text-align: center; font-size: 34px; font-weight: 700; }
@@ -79,6 +80,10 @@ label { display: grid; gap: 5px; font-size: 15px; font-weight: 600; }
 .row.putts .step { height: 44px; width: 44px; margin: auto; font-size: 24px; }
 .row.putts .value { font-size: 24px; }
 .turn { position: sticky; bottom: 0; background: var(--paper); margin-top: auto; display: grid; grid-template-columns: 1fr 2fr; gap: 10px; padding: 14px 20px calc(env(safe-area-inset-bottom) + 14px); }
+.remind { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; background: var(--green); color: #fff; border-radius: 6px; padding: 10px 12px; font-size: 16px; line-height: 1.35; }
+.remind p { flex: 1; }
+.remind strong { display: block; font-size: 18px; }
+.remind .mini:not(.go) { min-height: 54px; min-width: 84px; background: #fff; border-color: #fff; color: var(--green); }
 .turn .prev { min-height: 54px; border: 1px solid #7E938A; border-radius: 6px; font-weight: 600; text-align: center; text-decoration: none; color: inherit; display: grid; place-items: center; }
 
 .advice { background: var(--rough); color: #fff; padding: 12px 20px 14px; font-size: 15px; line-height: 1.4; }
@@ -110,6 +115,9 @@ td a { color: inherit; display: block; padding: 6px 0; }
 .eagle { border-color: currentColor; border-radius: 50%; box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 3.5px currentColor; }
 .bogey { border-color: currentColor; }
 .double { border-color: currentColor; box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 3.5px currentColor; }
+td.term, th.term { text-align: left; }
+.tally { display: block; }
+.tally:empty { display: none; }
 .edit input { min-height: 42px; padding: 4px; text-align: center; width: 100%; min-width: 50px; }
 .edit input.guess { background: #FFF3C2; border-color: #8A6A00; }
 

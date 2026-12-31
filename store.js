@@ -14,7 +14,7 @@ export const db = {
   courses: load('courses', {}),
   deleted: load('deleted', []),
   sync: load('sync', null), // the access key stays on this phone and out of every backup
-  settings: { name: 'Me', handicap: 0, unit: 'yd', lastBackup: null, bag: defaultBag(), ownBag: false, learn: true, ...load('settings', {}) }
+  settings: { name: 'Me', handicap: 0, unit: 'yd', lastBackup: null, bag: defaultBag(), ownBag: false, learn: true, watch: true, ...load('settings', {}) }
 };
 
 // Clubs set before backups existed still count as a change worth keeping.
@@ -35,13 +35,13 @@ const byId = (a, b) => a.id < b.id ? -1 : 1;
 
 // Finished rounds, your clubs, and courses you set up or corrected.
 export function snapshot() {
-  const { name, handicap, unit, bag, ownBag, learn, updated = 0 } = db.settings;
+  const { name, handicap, unit, bag, ownBag, learn, watch, updated = 0 } = db.settings;
   return {
     app: 'golf-scorecard', version: 2,
     rounds: db.rounds.filter(r => r.finished).map(cleanRound).filter(Boolean).sort(byId),
     deleted: [...db.deleted].sort(),
     courses: Object.values(db.courses).filter(c => c.checked || c.id.startsWith('own-')).map(cleanCourse).filter(Boolean).sort(byId),
-    player: { name, handicap, unit, bag, ownBag, learn, updated }
+    player: { name, handicap, unit, bag, ownBag, learn, watch, updated }
   };
 }
 
@@ -63,7 +63,9 @@ export function absorb(data, { bringBack = false } = {}) {
   if (p && Number.isFinite(p.updated) && p.updated > (db.settings.updated || 0)) {
     Object.assign(db.settings, {
       name: String(p.name || 'Me').slice(0, 40), handicap: Math.min(54, Math.max(0, Math.round(+p.handicap) || 0)),
-      unit: p.unit === 'm' ? 'm' : 'yd', bag: cleanBag(p.bag), ownBag: p.ownBag === true, learn: p.learn !== false, updated: p.updated
+      unit: p.unit === 'm' ? 'm' : 'yd', bag: cleanBag(p.bag), ownBag: p.ownBag === true, learn: p.learn !== false,
+      // Backups made before the reminder existed leave this phone's choice alone.
+      watch: typeof p.watch === 'boolean' ? p.watch : db.settings.watch, updated: p.updated
     });
   }
   ['rounds', 'courses', 'deleted', 'settings'].forEach(save);

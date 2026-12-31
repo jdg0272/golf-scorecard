@@ -236,6 +236,38 @@ export function totals(round, player, from = 0, to = round.holes.length) {
 
 export const signed = n => n === 0 ? 'E' : n > 0 ? `+${n}` : `−${-n}`;
 
+const OVER = ['Par', 'Bogey', 'Double bogey', 'Triple bogey', 'Quadruple bogey'];
+const UNDER = ['Par', 'Birdie', 'Eagle', 'Albatross', 'Condor'];
+
+// What golfers call a score on a hole. Anything past the usual names is given as a number over par.
+export function scoreName(score, par) {
+  if (!score) return '';
+  if (score === 1) return 'Hole in one';
+  const d = score - par;
+  return d < 0 ? UNDER[-d] || `${-d} under par` : OVER[d] || `${d} over par`;
+}
+
+// How many of each a player has made, best first, such as "2 birdies, 1 par".
+export function tally(round, player) {
+  const count = { one: 0, albatross: 0, eagle: 0, birdie: 0, par: 0, bogey: 0, double: 0, worse: 0 };
+  round.holes.forEach((h, i) => {
+    const s = player.scores[i], d = s - h.par;
+    if (!s) return;
+    count[s === 1 ? 'one' : d <= -3 ? 'albatross' : d === -2 ? 'eagle' : d === -1 ? 'birdie'
+      : d === 0 ? 'par' : d === 1 ? 'bogey' : d === 2 ? 'double' : 'worse']++;
+  });
+  const names = {
+    one: ['hole in one', 'holes in one'], albatross: ['albatross or better', 'albatrosses or better'],
+    eagle: ['eagle', 'eagles'], birdie: ['birdie', 'birdies'], par: ['par', 'pars'], bogey: ['bogey', 'bogeys'],
+    double: ['double bogey', 'double bogeys'], worse: ['triple bogey or worse', 'triple bogeys or worse']
+  };
+  return Object.entries(count).filter(([, n]) => n).map(([k, n]) => `${n} ${names[k][n > 1 ? 1 : 0]}`).join(', ');
+}
+
+// Remind on the day of play only, until the player says it is done.
+export const needsWatch = (round, settings, day) =>
+  settings.watch !== false && !round.finished && !round.watchDone && round.date === day;
+
 export function summarise(rounds) {
   const out = [];
   for (const count of [18, 9]) {

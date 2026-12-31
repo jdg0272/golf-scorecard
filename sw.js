@@ -1,5 +1,5 @@
 // Keeps the app itself available with no signal. Map requests always go to the network.
-const CACHE = 'golf-scorecard-4';
+const CACHE = 'golf-scorecard-5';
 const FILES = ['./', 'index.html', 'style.css', 'splash.css', 'splash.js', 'app.js', 'core.js', 'store.js', 'api.js', 'caddie.js', 'ground.js', 'sync.js', 'icon.svg', 'manifest.webmanifest'];
 
 self.addEventListener('install', e =>
