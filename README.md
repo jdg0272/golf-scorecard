@@ -7,10 +7,12 @@ A golf scoring web app for your phone. It finds the course you are at, loads eac
 - Finds nearby courses by GPS, or by club name, town or postcode
 - Shows par, distance, stroke index and the shape of each hole, with live distances to the front, middle and back of the green
 - Draws bunkers and water, and lists how far they are
+- Measures to any point you tap on the hole map, and from there to the green
 - Shows the weather for your tee time and saves it with the round
 - Suggests a club for each shot from your own distances, the wind, temperature, slope and hazards
 - Measures your shots by GPS and learns how far you hit each club
 - Scores up to four players, with putts for you and Stableford points from handicaps
+- Adds people you have played with before in one tap, with their last handicap
 - Names each score, such as birdie or bogey, and counts them on the scorecard
 - Reminds you to start a golf workout on your Apple Watch when you start a round
 - Fits the whole scorecard on one screen, and shares it as a picture
@@ -58,6 +60,14 @@ It then picks the club closest to that distance. When the green is out of reach,
 Heights come from a 90 m grid (Copernicus GLO-90, through Open-Meteo), so small rises are missed and the figure is approximate. The app knows nothing about trees, out of bounds or your lie. Those rules live in `caddie.js`.
 
 Rule 4.3a of golf allows distances and weather forecasts during a round, but not club recommendations or "plays like" distances. For a competition, or any round that counts for handicap, turn club suggestions off when you start the round.
+
+## Measuring to a point on the map
+
+Tap the hole map to drop a marker. The app shows how far it is to the marker, then from the marker to the green. It measures from you once you are out on the hole, otherwise from the tee, always in a straight line. Tap the marker to clear it, or change hole. The map is small, so treat the figure as a guide: a finger's width can be 10 yards or more on a long hole. It needs a mapped hole.
+
+## Playing partners
+
+When you start a round, the eight people you played with most recently appear as buttons. Tap to add someone with the handicap they last had, and tap again to take them out. The names come from your saved rounds, so deleting every round with a person removes their button.
 
 ## Measuring shots
 

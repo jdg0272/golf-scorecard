@@ -33,6 +33,12 @@ input, select { min-height: 48px; border: 1px solid #7E938A; border-radius: 6px;
 label { display: grid; gap: 5px; font-size: 15px; font-weight: 600; }
 .pair { display: grid; grid-template-columns: 1fr 96px; gap: 10px; align-items: end; }
 .fields { display: grid; gap: 14px; }
+.partners { display: flex; flex-wrap: wrap; gap: 8px; }
+.partners button { min-height: 48px; max-width: 100%; padding: 8px 16px; border: 1px solid #7E938A; border-radius: 6px; font-weight: 600; overflow-wrap: anywhere; }
+.partners small { font-weight: 500; color: var(--quiet); }
+.partners [aria-pressed="true"] { background: var(--green); border-color: var(--green); color: #fff; }
+.partners [aria-pressed="true"]::before { content: '✓ '; }
+.partners [aria-pressed="true"] small { color: #C5DDD0; }
 
 .list { list-style: none; margin: 0; padding: 0; }
 .list li { border-bottom: 1px solid var(--rule); }
@@ -59,6 +65,7 @@ label { display: grid; gap: 5px; font-size: 15px; font-weight: 600; }
 .facts .dist small { font-size: 19px; letter-spacing: 0; font-weight: 500; }
 .facts .par { font-size: 19px; margin-top: 8px; }
 .gps { margin-top: 12px; min-height: 24px; }
+.gps.mark { margin-top: 6px; }
 .gps dl { display: flex; gap: 16px; margin: 0; }
 .gps dt { font-size: 14px; color: #C5DDD0; }
 .gps dd { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.15; }
@@ -66,7 +73,7 @@ label { display: grid; gap: 5px; font-size: 15px; font-weight: 600; }
 .gps .one { font-weight: 600; font-size: 17px; }
 .gps .from { font-size: 14px; color: #C5DDD0; margin-top: 2px; }
 #map { position: relative; min-height: 180px; }
-.map { position: absolute; inset: 0; width: 100%; height: 100%; }
+.map { cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; position: absolute; inset: 0; width: 100%; height: 100%; }
 .scores { padding: 6px 20px 0; }
 .row { display: grid; grid-template-columns: 1fr 56px 64px 56px; align-items: center; min-height: 72px; border-bottom: 1px solid var(--rule); }
 .row strong { font-size: 18px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }

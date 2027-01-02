@@ -12,6 +12,39 @@ export const lineLength = line => {
   return pts.slice(1).reduce((sum, p, i) => sum + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]), 0);
 };
 
+// Fits a hole into the 160 by 320 map, turned so you always play up the screen.
+// `place` takes a position to map units and `locate` takes map units back to a position.
+export function holeView(line) {
+  const [lat0, lon0] = line[0], k = Math.cos(lat0 * Math.PI / 180) * M;
+  const flat = flatten(line[0]), [gx, gy] = flat(line.at(-1));
+  const angle = Math.atan2(gx, gy), cos = Math.cos(angle), sin = Math.sin(angle);
+  const turn = p => {
+    const [x, y] = flat(p);
+    return [x * cos - y * sin, -(x * sin + y * cos)];
+  };
+  const pts = line.map(turn), xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const scale = Math.min(230 / (bottom - top || 1), 100 / (right - left || 1)), cx = (left + right) / 2;
+  return {
+    place: p => {
+      const [x, y] = turn(p);
+      return [80 + (x - cx) * scale, 290 - (bottom - y) * scale];
+    },
+    locate: ([px, py]) => {
+      const x = (px - 80) / scale + cx, up = (290 - py) / scale - bottom;
+      return [lat0 + (up * cos - x * sin) / M, lon0 + (x * cos + up * sin) / k];
+    }
+  };
+}
+
+// Metres to a marked point, then on to the green. `from` is null on the tee, where a card
+// distance that differs from the drawn hole moves the tee back or forward to match.
+export function markDistances(line, mark, from, holeLength) {
+  const gap = (a, b) => lineLength([a, b]);
+  const shift = !from && holeLength ? holeLength - lineLength(line) : 0;
+  return { to: Math.max(0, gap(from || line[0], mark) + shift), left: gap(mark, line.at(-1)) };
+}
+
 // How far along the hole a point is, and how far to the right (+) or left (-).
 export function project(line, point) {
   const flat = flatten(line[0]);

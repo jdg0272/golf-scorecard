@@ -101,3 +101,14 @@ test('reminds about the Watch on the day of play until done', () => {
   assert.equal(core.needsWatch({ ...r, watchDone: true }, on, '2026-05-02'), false);
   assert.equal(core.needsWatch({ ...r, finished: true }, on, '2026-05-02'), false);
 });
+
+test('lists past partners, newest first, with their latest handicap', () => {
+  const round = (date, id, ...players) => ({ date, id, players: players.map(([name, handicap]) => ({ name, handicap })) });
+  const rounds = [
+    round('2026-01-01', 'a', ['Me', 10], ['Sam', 20], ['Alex', 0]),
+    round('2026-03-01', 'c', ['Me', 10], ['sam ', 18], ['me', 9]),
+    round('2026-02-01', 'b', ['Me', 10], ['Kit', 5])];
+  assert.deepEqual(core.partners(rounds, 'Me'), [
+    { name: 'sam', handicap: 18 }, { name: 'Kit', handicap: 5 }, { name: 'Alex', handicap: 0 }]);
+  assert.deepEqual(core.partners([], 'Me'), []);
+});
