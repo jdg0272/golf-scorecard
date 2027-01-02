@@ -72,3 +72,25 @@ test('rejects bad values in backups', () => {
   const r = cleanRound({ id: 'a', date: '2026-01-02', holes: [{}], players: [{}], shots: [{ hole: 0, club: '<b>', yds: 100, calm: 100 }, { hole: 0, club: '7 iron', yds: 150, calm: 155 }] });
   assert.equal(r.shots.length, 1);
 });
+
+test('turns a tap on the hole map back into the same place', () => {
+  const dogleg = [[lat(0), lon(0)], [lat(200), lon(60)], [lat(260), lon(-150)]];
+  const { place, locate } = g.holeView(dogleg);
+  for (const p of [...dogleg, [lat(120), lon(-40)]]) {
+    const back = locate(place(p));
+    near(back[0] / M, p[0] / M, 0.01); near(back[1] / M, p[1] / M, 0.01);
+  }
+  const straight = g.holeView(hole.line);
+  assert.deepEqual(straight.place(hole.line[0]).map(Math.round), [80, 290]);
+  assert.deepEqual(straight.place(hole.line[1]).map(Math.round), [80, 60]);
+  assert.ok(straight.place([lat(180), lon(30)])[0] > 80, 'right of the hole is right on the map');
+});
+
+test('measures to a marked point, then on to the green', () => {
+  const mark = [lat(200), lon(0)];
+  const tee = g.markDistances(hole.line, mark, null, null);
+  near(tee.to, 200, 0.5); near(tee.left, 160, 0.5);
+  const card = g.markDistances(hole.line, mark, null, 340);
+  near(card.to, 180, 0.5); near(card.left, 160, 0.5);
+  near(g.markDistances(hole.line, mark, [lat(150), lon(0)], 340).to, 50, 0.5);
+});

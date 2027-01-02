@@ -269,6 +269,20 @@ export function tally(round, player) {
   return Object.entries(counts(round, player)).filter(([, n]) => n).map(([k, n]) => `${n} ${names[k][n > 1 ? 1 : 0]}`).join(', ');
 }
 
+// Everyone you have played with, most recent first, with the handicap they last had.
+export function partners(rounds, me) {
+  const key = name => name.trim().toLowerCase();
+  const found = new Map();
+  const newest = [...rounds].sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+  for (const r of newest) {
+    for (const { name, handicap } of r.players.slice(1)) {
+      const k = key(name);
+      if (k && k !== key(me) && !found.has(k)) found.set(k, { name: name.trim(), handicap: handicap || 0 });
+    }
+  }
+  return [...found.values()];
+}
+
 // Remind on the day of play only, until the player says it is done.
 export const needsWatch = (round, settings, day) =>
   settings.watch !== false && !round.finished && !round.watchDone && round.date === day;

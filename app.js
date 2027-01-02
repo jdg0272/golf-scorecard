@@ -153,7 +153,7 @@ function courseNotes(c) {
 function courseScreen(id) {
   const c = db.courses[id];
   if (!c) return go('#/');
-  const s = db.settings;
+  const s = db.settings, mates = core.partners(db.rounds, s.name).slice(0, 8);
   const tee = Math.min(c.lastTee || 0, c.tees.length - 1);
   app.innerHTML = `
   <header class="top"><nav><a href="#/">Back</a></nav>
@@ -176,6 +176,8 @@ function courseScreen(id) {
     <section class="fields"><h2>Players</h2>
       <div class="pair"><label>Your name<input name="p0" value="${esc(s.name)}" maxlength="40" required></label>
       <label>Handicap<input name="h0" type="number" inputmode="numeric" min="0" max="54" value="${s.handicap || ''}"></label></div>
+      ${mates.length ? `<div class="partners" role="group" aria-label="People you have played with">${mates.map(p =>
+        `<button type="button" aria-pressed="false" data-act="partner" data-name="${esc(p.name)}" data-handicap="${p.handicap}">${esc(p.name)}${p.handicap ? ` <small>${p.handicap}</small>` : ''}</button>`).join('')}</div>` : ''}
       ${[1, 2, 3].map(i => `<div class="pair"><input name="p${i}" maxlength="40" placeholder="Player ${i + 1} (optional)" aria-label="Player ${i + 1} name">
       <input name="h${i}" type="number" inputmode="numeric" min="0" max="54" placeholder="Hcp" aria-label="Player ${i + 1} handicap"></div>`).join('')}
     </section>
@@ -284,40 +286,32 @@ function editCourse(id) {
 
 // ---------- Playing ----------
 
-function holeMap(hole, here) {
+function holeMap(hole, here, mark, fromYou) {
   const line = hole?.line;
   if (!line) return '<div></div>';
-  const [tee, green] = [line[0], line.at(-1)];
-  const kx = Math.cos(tee[0] * Math.PI / 180) * 111195, ky = 111195;
-  const flat = ([lat, lon]) => [(lon - tee[1]) * kx, (lat - tee[0]) * ky];
-  const [gx, gy] = flat(green);
-  const angle = Math.atan2(gx, gy);
-  // Turn the hole so you always play up the screen.
-  const turn = p => {
-    const [x, y] = flat(p);
-    return [x * Math.cos(angle) - y * Math.sin(angle), -(x * Math.sin(angle) + y * Math.cos(angle))];
-  };
-  const pts = line.map(turn);
-  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-  const scale = Math.min(230 / (Math.max(...ys) - Math.min(...ys) || 1), 100 / (Math.max(...xs) - Math.min(...xs) || 1));
-  const cx = (Math.max(...xs) + Math.min(...xs)) / 2, bottom = Math.max(...ys);
-  const place = p => [80 + (p[0] - cx) * scale, 290 - (bottom - p[1]) * scale];
-  const at = pts.map(place);
+  const { place } = ground.holeView(line);
+  const at = line.map(place);
   const path = 'M' + at.map(p => p.map(n => n.toFixed(1)).join(' ')).join('L');
   const [fx, fy] = at.at(-1);
   let you = '';
   if (here) {
-    const [x, y] = place(turn(here));
+    const [x, y] = place(here);
     if (x > 0 && x < 160 && y > 0 && y < 320) you = `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="7" fill="#fff" stroke="#10231C" stroke-width="3"/>`;
   }
-  const area = shape => 'M' + shape.map(p => place(turn(p)).map(n => n.toFixed(1)).join(' ')).join('L') + 'Z';
+  let aim = '';
+  if (mark) {
+    const [x, y] = place(mark).map(n => n.toFixed(1)), [sx, sy] = (fromYou ? place(here) : at[0]).map(n => n.toFixed(1));
+    aim = `<path d="M${sx} ${sy}L${x} ${y}L${fx} ${fy}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="5 4"/>
+    <circle cx="${x}" cy="${y}" r="11" fill="#10231C" fill-opacity=".35" stroke="#FFD23F" stroke-width="4"/><circle cx="${x}" cy="${y}" r="2.5" fill="#FFD23F"/>`;
+  }
+  const area = shape => 'M' + shape.map(p => place(p).map(n => n.toFixed(1)).join(' ')).join('L') + 'Z';
   return `<svg class="map" viewBox="0 0 160 320" role="img" aria-label="Shape of the hole from tee to green">
     <path d="${path}" fill="none" stroke="#0A3A2C" stroke-width="62" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="${path}" fill="none" stroke="#4E9F6B" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
     ${(hole.hazards || []).map(z => `<path d="${area(z.shape)}" fill="${z.kind === 'water' ? '#4FA8D8' : '#F0DFA8'}"/>`).join('')}
     ${hole.green ? `<path d="${area(hole.green)}" fill="#A9E2B4" stroke="#0A3A2C"/>` : `<circle cx="${fx}" cy="${fy}" r="14" fill="#A9E2B4"/>`}
     <rect x="${at[0][0] - 8}" y="${at[0][1] - 5}" width="16" height="10" rx="2" fill="#fff"/>
-    <path d="M${fx} ${fy}v-38" stroke="#fff" stroke-width="3"/><path d="M${fx} ${fy - 38}l24 8-24 8z" fill="#FFD23F"/>${you}</svg>`;
+    <path d="M${fx} ${fy}v-38" stroke="#fff" stroke-width="3"/><path d="M${fx} ${fy - 38}l24 8-24 8z" fill="#FFD23F"/>${aim}${you}</svg>`;
 }
 
 const holeOf = (r, h) => db.courses[r.courseId]?.holes[h.k] || {};
@@ -389,6 +383,37 @@ function adviceHtml(r, h) {
   return `<p class="club">${esc(title)}</p>${why ? `<p>${esc(why)}</p>` : ''}
     ${ahead ? `<p>${esc(ahead)}</p>` : ''}
     ${db.settings.ownBag ? '' : '<p><a href="#/clubs">Set your own club distances</a></p>'}`;
+}
+
+// The point tapped on the hole map. It lasts until you change hole and is never saved.
+let marked = null;
+const markOn = (r, h) => marked?.round === r.id && marked.hole === r.holes.indexOf(h) ? marked.at : null;
+const mapHtml = (r, h) => {
+  const hole = holeOf(r, h);
+  return holeMap(hole, gps?.at, markOn(r, h), standing(h, hole).onHole);
+};
+
+function markHtml(r, h) {
+  const hole = holeOf(r, h), mark = markOn(r, h);
+  if (!hole.line) return '';
+  if (!mark) return '<p class="from">Tap the map to measure</p>';
+  const { onHole } = standing(h, hole);
+  const d = ground.markDistances(hole.line, mark, onHole ? gps.at : null, h.yds / Y);
+  return `<dl class="live"><div><dt>Marker</dt><dd>${dist(d.to * Y)}</dd></div><div><dt>To green</dt><dd>${dist(d.left * Y)}</dd></div></dl>
+    <p class="from">From ${onHole ? 'you' : 'the tee'}, then to green</p>`;
+}
+
+function tapMap(svg, e) {
+  const { r, i } = current(), h = r.holes[i], view = ground.holeView(holeOf(r, h).line);
+  const toScreen = svg.getScreenCTM(), old = markOn(r, h);
+  const near = old && new DOMPoint(...view.place(old)).matrixTransform(toScreen);
+  // A tap on the marker clears it.
+  if (near && Math.hypot(near.x - e.clientX, near.y - e.clientY) < 22) marked = null;
+  else {
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(toScreen.inverse());
+    marked = { round: r.id, hole: i, at: view.locate([p.x, p.y]) };
+  }
+  refreshGps();
 }
 
 // Front, middle and back of the green, or one distance where no green is mapped.
@@ -494,8 +519,8 @@ function roundScreen(id, number) {
       ${h.name ? `<p class="name">${esc(h.name.replace(/^\d+\s+/, ''))}</p>` : ''}
       <p class="dist">${dist(h.yds) ?? '–'} <small>${unit()}</small></p>
       <p class="par">Par ${h.par}${h.si ? `, index ${h.si}` : ''}</p>
-      <div class="gps">${gpsHtml(r, h)}</div></div>
-    <div id="map">${holeMap(holeOf(r, h), gps?.at)}</div>
+      <div class="gps">${gpsHtml(r, h)}</div><div class="gps mark" aria-live="polite">${markHtml(r, h)}</div></div>
+    <div id="map">${mapHtml(r, h)}</div>
   </section>
   <section class="advice" aria-label="Club suggestion">${adviceHtml(r, h)}</section>
   ${r.finished ? '' : `<section class="track" aria-label="Measure a shot">${trackHtml(r, i)}</section>`}
@@ -559,7 +584,9 @@ function refreshGps() {
   const h = r.holes[Math.min(Math.max(1, +number || 1), r.holes.length) - 1];
   app.querySelector('.advice').innerHTML = adviceHtml(r, h);
   app.querySelector('.gps').innerHTML = gpsHtml(r, h);
-  document.getElementById('map').innerHTML = holeMap(holeOf(r, h), gps?.at);
+  document.getElementById('map').innerHTML = mapHtml(r, h);
+  const mark = markHtml(r, h), box = app.querySelector('.mark');
+  if (box.innerHTML !== mark) box.innerHTML = mark;
   const far = document.getElementById('sofar');
   if (far && r.open) far.textContent = soFarText(r);
 }
@@ -768,6 +795,18 @@ const actions = {
     store('courses');
     go(`#/edit/${c.id}`);
   },
+  partner: ({ name, handicap }) => {
+    const boxes = [1, 2, 3].map(i => ['p', 'h'].map(k => app.querySelector(`[name="${k}${i}"]`)));
+    const inUse = boxes.filter(([p]) => p.value.trim().toLowerCase() === name.toLowerCase());
+    if (inUse.length) inUse.flat().forEach(el => { el.value = ''; });
+    else {
+      const free = boxes.find(([p]) => !p.value.trim());
+      if (!free) return toast('You already have four players. Tap one to take them out.');
+      free[0].value = name;
+      free[1].value = +handicap || '';
+    }
+    tickPartners();
+  },
   step,
   share: sharePicture,
   watchdone: d => {
@@ -824,6 +863,12 @@ const actions = {
   },
   pick: () => document.getElementById('file').click()
 };
+
+// Ticks the partners who are already in the player boxes.
+function tickPartners() {
+  const names = [1, 2, 3].map(i => app.querySelector(`[name="p${i}"]`).value.trim().toLowerCase());
+  for (const b of app.querySelectorAll('.partners button')) b.setAttribute('aria-pressed', names.includes(b.dataset.name.toLowerCase()));
+}
 
 const handicapOf = v => Math.min(54, Math.max(0, Math.round(+v) || 0));
 
@@ -900,11 +945,16 @@ const forms = {
 
 app.addEventListener('click', e => {
   const el = e.target.closest('button[data-act]');
-  if (el) actions[el.dataset.act]?.(el.dataset);
+  if (el) return actions[el.dataset.act]?.(el.dataset);
+  const map = e.target.closest('svg.map');
+  if (map) tapMap(map, e);
 });
 app.addEventListener('submit', e => {
   e.preventDefault();
   forms[e.target.dataset.form]?.(new FormData(e.target), e.target);
+});
+app.addEventListener('input', e => {
+  if (/^p[1-3]$/.test(e.target.name) && e.target.form?.dataset.form === 'start') tickPartners();
 });
 app.addEventListener('change', e => {
   const el = e.target;
@@ -926,6 +976,7 @@ const route = () => location.hash.replace(/^#\/?/, '').split('/').map(decodeURIC
 function render() {
   const [name, a, b] = route();
   if (name !== 'round') stopGps();
+  marked = null;
   ({ course: courseScreen, edit: editCourse, round: roundScreen, card: cardScreen, history: historyScreen, settings: settingsScreen, clubs: clubsScreen, backup: backupScreen }[name] || home)(a, b);
   scrollTo(0, 0);
 }
