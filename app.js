@@ -605,7 +605,7 @@ function drawCard(r, width, height, links) {
     width, height, links, dist, unit: unit(), date: niceDate(r.date), measure,
     weather: w ? `Tee off ${r.teeTime}: ${weatherLine(w)}${w.gust > w.wind + 5 ? `, gusts of ${w.gust}` : ''}${
       w.feels != null && Math.abs(w.feels - w.temp) >= 2 ? `, feels like ${w.feels}°C` : ''}${
-      w.chance != null ? `, ${w.chance}% chance of rain` : ''} (Open-Meteo).` : ''
+      w.chance != null ? `, ${w.chance}% chance of rain` : ''}.` : ''
   });
 }
 
