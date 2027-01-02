@@ -3,6 +3,7 @@ import * as ground from './ground.js';
 import { db, save, findRound, snapshot, absorb } from './store.js';
 import { syncNow, queueSync, connect, disconnect } from './sync.js';
 import * as caddie from './caddie.js';
+import { cardSvg, FONT } from './card.js';
 import { coursesNear, loadCourses, findPlace, whereAmI, loadWeather, enrich } from './api.js';
 
 const app = document.getElementById('app');
@@ -565,53 +566,70 @@ function refreshGps() {
 
 // ---------- Scorecard ----------
 
-function mark(score, par) {
-  if (!score) return '–';
-  const d = score - par;
-  const cls = d <= -2 ? 'eagle' : d === -1 ? 'birdie' : d === 1 ? 'bogey' : d >= 2 ? 'double' : '';
-  return `<span class="mark ${cls}">${score}</span>`;
+const ruler = document.createElement('canvas').getContext('2d');
+const measure = (text, size, weight) => {
+  ruler.font = `${weight} ${size}px ${FONT}`;
+  return ruler.measureText(text).width;
+};
+
+function drawCard(r, width, height, links) {
+  const w = r.teeTime && caddie.atHour(r.weather, caddie.teeHour(r.teeTime));
+  return cardSvg(r, {
+    width, height, links, dist, unit: unit(), date: niceDate(r.date), measure,
+    weather: w ? `Tee off ${r.teeTime}: ${weatherLine(w)}${w.gust > w.wind + 5 ? `, gusts of ${w.gust}` : ''}${
+      w.feels != null && Math.abs(w.feels - w.temp) >= 2 ? `, feels like ${w.feels}°C` : ''}${
+      w.chance != null ? `, ${w.chance}% chance of rain` : ''} (Open-Meteo).` : ''
+  });
+}
+
+let picture = null; // drawn with the screen, because iPhones only share straight after a tap
+
+async function makePicture(r) {
+  const card = drawCard(r, 390, 0, false);
+  const img = new Image();
+  img.src = 'data:image/svg+xml,' + enc(card.svg);
+  await img.decode();
+  const canvas = Object.assign(document.createElement('canvas'), { width: card.width * 3, height: Math.round(card.height * 3) });
+  canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise(done => canvas.toBlob(done, 'image/png'));
+  if (!blob) throw new Error('No picture');
+  return new File([blob], `scorecard-${r.date}.png`, { type: 'image/png' });
+}
+
+async function sharePicture() {
+  let file;
+  try { file = await picture; } catch { return toast('The picture could not be made. Take a screenshot instead.'); }
+  if (navigator.canShare?.({ files: [file] })) {
+    try { return await navigator.share({ files: [file] }); }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  download(file.name, file, 'image/png');
+  toast('Picture saved to your downloads');
 }
 
 function cardScreen(id) {
   const r = findRound(id);
   if (!r) return go('#/');
-  const stableford = core.hasStrokeIndex(r.holes) && r.players.some(p => p.handicap);
-  const n = r.holes.length;
-  // One player leaves room for the name of each score beside it.
-  const solo = r.players.length === 1;
-  const sum = (label, from, to) => {
-    const yds = r.holes.slice(from, to).map(h => h.yds);
-    return `<tr class="sum"><td>${label}</td><td>${sumPar(r.holes.slice(from, to))}</td><td>${yds.every(Boolean) ? dist(yds.reduce((a, b) => a + b, 0)) : ''}</td>
-    ${r.players.map(p => `<td>${core.totals(r, p, from, to).strokes || '–'}</td>`).join('')}${solo ? '<td></td>' : ''}</tr>`;
-  };
-  const rows = (from, to) => r.holes.slice(from, to).map((h, j) => `<tr><td><a href="#/round/${r.id}/${from + j + 1}">${h.n}</a></td><td>${h.par}</td><td>${dist(h.yds) ?? ''}</td>
-    ${r.players.map(p => `<td>${mark(p.scores[from + j], h.par)}</td>`).join('')}${solo ? `<td class="term">${core.scoreName(r.players[0].scores[from + j], h.par)}</td>` : ''}</tr>`).join('');
-  const putts = core.totals(r, r.players[0]).putts;
-  const teeWeather = r.teeTime && caddie.atHour(r.weather, caddie.teeHour(r.teeTime));
   app.innerHTML = `
-  <header class="top"><nav><a href="#/${r.finished ? 'history' : ''}">Back</a><a href="#/round/${r.id}/${nextHole(r)}">${r.finished ? 'Edit scores' : 'Keep scoring'}</a></nav>
-    <h1>${esc(r.courseName)}</h1><p class="quiet">${niceDate(r.date)}</p></header>
-  <div class="body">
-    ${teeWeather ? weatherPanel(teeWeather, r.teeTime) : ''}
-    <ul class="list">${r.players.map(p => {
-      const t = core.totals(r, p);
-      return `<li><a href="#/card/${r.id}"><span><strong>${esc(p.name)}</strong><span class="quiet">${
-        [p.handicap ? `Handicap ${p.handicap}` : '', stableford && p.handicap ? `${t.points} points` : '', t.played < n ? `${t.played} of ${n} holes` : ''].filter(Boolean).join(', ')}</span>
-        <span class="quiet tally">${core.tally(r, p)}</span></span>
-        <span class="num">${t.strokes || '–'}<small>${t.played ? core.signed(t.toPar) : ''}</small></span></a></li>`;
-    }).join('')}</ul>
-    <div class="scroll"><table><thead><tr><th>Hole</th><th>Par</th><th>${metric() ? 'Metres' : 'Yards'}</th>${r.players.map(p => `<th>${esc(p.name.split(' ')[0].slice(0, 9))}</th>`).join('')}${solo ? '<th class="term">Result</th>' : ''}</tr></thead>
-    <tbody>${n === 18 ? rows(0, 9) + sum('Out', 0, 9) + rows(9, 18) + sum('In', 9, 18) : rows(0, n)}${sum('Total', 0, n)}</tbody></table></div>
-    <p class="quiet">Circle: birdie. Double circle: eagle or better. Square: bogey. Double square: double bogey or worse.${putts ? ` Putts: ${putts}.` : ''}</p>
-    ${r.shots?.length ? `<section><h2>Measured shots</h2><ul class="shots">${r.holes.map((h, i) => {
-      const list = r.shots.filter(s => s.hole === i);
-      return list.length ? `<li>Hole ${h.n}: ${esc(list.map(s => `${s.club.toLowerCase()} ${dist(s.yds)}`).join(', '))} ${unit()}</li>` : '';
-    }).join('')}</ul></section>` : ''}
-    <div class="links">${r.finished ? '' : `<button class="plain" data-act="finish" data-id="${r.id}">Finish round</button>`}
-    <button class="plain danger" data-act="delete" data-id="${r.id}">Delete round</button></div>
-  </div>`;
+  <header class="top slim"><h1 class="unseen">Scorecard</h1><nav><a href="#/${r.finished ? 'history' : ''}">Back</a><a href="#/round/${r.id}/${nextHole(r)}">${r.finished ? 'Edit scores' : 'Keep scoring'}</a></nav></header>
+  <div id="card"></div>
+  <div class="cardbar"><button class="main" data-act="share">Share picture</button>
+    ${r.finished ? '' : `<button class="plain" data-act="finish" data-id="${r.id}">Finish round</button>`}
+    <button class="plain danger" data-act="delete" data-id="${r.id}" aria-label="Delete round">Delete</button></div>`;
+  fitCard();
+  picture = makePicture(r);
+  picture.catch(() => {});
   if (!r.weather) keepWeather(r);
 }
+
+// Measured while empty, so the card takes exactly the space left between the two bars.
+function fitCard() {
+  const box = document.getElementById('card'), r = findRound(route()[1]);
+  if (!box || !r) return;
+  box.innerHTML = '';
+  box.innerHTML = drawCard(r, box.clientWidth, box.clientHeight, true).svg;
+}
+addEventListener('resize', fitCard);
 
 // ---------- Past rounds ----------
 
@@ -751,6 +769,7 @@ const actions = {
     go(`#/edit/${c.id}`);
   },
   step,
+  share: sharePicture,
   watchdone: d => {
     findRound(d.id).watchDone = true;
     store('rounds');
