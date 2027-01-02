@@ -99,25 +99,23 @@ label { display: grid; gap: 5px; font-size: 15px; font-weight: 600; }
 .mini { min-height: 48px; padding: 0 14px; border-radius: 6px; border: 1px solid #7E938A; font-weight: 600; }
 .mini.go { background: var(--green); border-color: var(--green); color: #fff; }
 
-/* Scorecard */
-.shots { margin: 6px 0 0; padding: 0; list-style: none; line-height: 1.7; }
+/* Scorecard: fills the screen between the two bars */
+.slim { padding-top: env(safe-area-inset-top); padding-bottom: 0; }
+.slim nav { margin-top: 0; margin-bottom: 0; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#card { flex: 1 0 0; }
+#card svg { display: block; font-variant-numeric: tabular-nums; }
+.cardbar { position: sticky; bottom: 0; background: var(--paper); border-top: 1px solid var(--rule); display: flex; align-items: center; gap: 18px; padding: 8px 14px calc(env(safe-area-inset-bottom) + 8px); }
+.cardbar .main { flex: 1; width: auto; min-height: 50px; padding: 8px 12px; }
+
+/* Tables and forms */
 .bag small { font-weight: 500; color: var(--quiet); font-size: 14px; }
 ol.quiet { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
-.scroll { overflow-x: auto; margin: 0 -20px; padding: 0 20px; }
 table { border-collapse: collapse; width: 100%; font-size: 16px; }
 th, td { padding: 6px 7px; text-align: center; border-bottom: 1px solid var(--rule); height: 42px; }
 th { font-weight: 600; font-size: 14px; color: var(--quiet); vertical-align: bottom; }
 th:first-child, td:first-child { text-align: left; padding-left: 0; }
-tr.sum td { background: var(--wash); font-weight: 700; }
 td a { color: inherit; display: block; padding: 6px 0; }
-.mark { display: inline-grid; place-items: center; width: 30px; height: 30px; border: 1.5px solid transparent; font-weight: 700; }
-.birdie { border-color: currentColor; border-radius: 50%; }
-.eagle { border-color: currentColor; border-radius: 50%; box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 3.5px currentColor; }
-.bogey { border-color: currentColor; }
-.double { border-color: currentColor; box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 3.5px currentColor; }
-td.term, th.term { text-align: left; }
-.tally { display: block; }
-.tally:empty { display: none; }
 .edit input { min-height: 42px; padding: 4px; text-align: center; width: 100%; min-width: 50px; }
 .edit input.guess { background: #FFF3C2; border-color: #8A6A00; }
 
