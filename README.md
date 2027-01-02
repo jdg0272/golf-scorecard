@@ -18,6 +18,7 @@ A golf scoring web app for your phone. It finds the course you are at, loads eac
 - Backs up to a private GitHub repository after each round
 - Exports a backup file, or a CSV for a spreadsheet
 - Opens with a short animation, which you can tap to skip
+- Keeps the keyboard closed when it opens, until you tap a box to type
 - Works without signal once a course has been opened
 
 ## Put it on your phone
